@@ -184,3 +184,21 @@ class GuardianSettingsResponse(BaseModel):
     max_auto_retries: int
     cooldown_minutes: int
     escalation_timeout_minutes: int
+
+
+class SwarmFailoverRequest(BaseModel):
+    standby_swarm_key: str = Field(..., min_length=2, max_length=100)
+    reason: str = Field(..., min_length=3, max_length=500)
+    idempotency_key: Optional[str] = Field(None, max_length=128)
+    required_capabilities: Optional[List[str]] = None
+    force: bool = False
+
+
+class SwarmIsolateRequest(BaseModel):
+    target_mode: str = Field("ISOLATED", description="ACTIVE | STANDBY | ISOLATED")
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class SwarmRollbackRequest(BaseModel):
+    target_version: Optional[str] = Field(None, max_length=32)
+    reason: str = Field(..., min_length=3, max_length=500)

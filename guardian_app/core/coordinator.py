@@ -158,6 +158,16 @@ class GuardianCoordinator:
         for plan in (await db.execute(plan_stmt)).scalars().all():
             await self._evaluate_and_execute_plan(db, plan)
 
+        # Phase 6: Synchronize swarm supervision state safely (fail-soft if platform telemetry unavailable)
+        try:
+            from guardian_app.clients.platform_client import platform_client
+            from guardian_app.core.swarm_supervisor import get_swarm_supervisor
+
+            swarm_tel = await platform_client.fetch_swarm_telemetry()
+            await get_swarm_supervisor().reconcile_swarm_telemetry(db, swarm_tel)
+        except Exception as exc:
+            self._logger.debug("Swarm supervision sync deferred: %s", exc)
+
         return await self.get_platform_pulse(db, collected_signals)
 
     async def _create_incident_from_candidate(

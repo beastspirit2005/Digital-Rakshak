@@ -451,3 +451,186 @@ async def update_engine_autonomy(
         "previous_autonomy_level": old_level,
         "new_autonomy_level": engine.autonomy_level,
     }
+
+
+# ── Phase 6: Multi-Swarm Supervision Endpoints ───────────────────────────────────────────────
+
+from guardian_app.clients.platform_client import platform_client  # noqa: E402
+from guardian_app.core.swarm_supervisor import get_swarm_supervisor  # noqa: E402
+from guardian_app.db.models.swarm import (  # noqa: E402
+    GuardianSwarmState,
+    SwarmFailoverEvent,
+    SwarmHealthEvent,
+)
+from guardian_app.schemas.events import (  # noqa: E402
+    SwarmFailoverRequest,
+    SwarmIsolateRequest,
+    SwarmRollbackRequest,
+)
+
+
+@guardian_router.get("/swarms")
+async def list_supervised_swarms(
+    sync_live: bool = Query(True),
+    db: AsyncSession = Depends(get_db),
+):
+    supervisor = get_swarm_supervisor()
+    if sync_live:
+        try:
+            tel = await platform_client.fetch_swarm_telemetry()
+            await supervisor.reconcile_swarm_telemetry(db, tel)
+        except Exception:
+            pass
+
+    swarms = (await db.execute(select(GuardianSwarmState).order_by(GuardianSwarmState.swarm_key.asc()))).scalars().all()
+    return {
+        "guardian_certified": bool(getattr(guardian_settings, "GUARDIAN_CERTIFIED", False)),
+        "swarms": [
+            {
+                "swarm_key": s.swarm_key,
+                "name": s.name,
+                "category": s.category,
+                "execution_mode": s.execution_mode,
+                "current_version": s.current_version,
+                "available_versions": s.available_versions,
+                "capabilities": s.capabilities,
+                "health_status": s.health_status,
+                "circuit_state": s.circuit_state,
+                "consecutive_failures": s.consecutive_failures,
+                "security_evaluation_status": s.security_evaluation_status,
+                "last_failover_at": s.last_failover_at.isoformat() if s.last_failover_at else None,
+                "last_health_check": s.last_health_check.isoformat() if s.last_health_check else None,
+                "metrics_snapshot": s.metrics_snapshot,
+            }
+            for s in swarms
+        ],
+    }
+
+
+@guardian_router.get("/swarms/{swarm_key}/health")
+async def get_swarm_health_detail(swarm_key: str, db: AsyncSession = Depends(get_db)):
+    swarm = (
+        await db.execute(select(GuardianSwarmState).where(GuardianSwarmState.swarm_key == swarm_key))
+    ).scalar_one_or_none()
+    if swarm is None:
+        raise HTTPException(status_code=404, detail=f"Swarm '{swarm_key}' not registered in Guardian")
+
+    events = (
+        await db.execute(
+            select(SwarmHealthEvent)
+            .where(SwarmHealthEvent.swarm_key == swarm_key)
+            .order_by(desc(SwarmHealthEvent.recorded_at))
+            .limit(25)
+        )
+    ).scalars().all()
+    failovers = (
+        await db.execute(
+            select(SwarmFailoverEvent)
+            .where(SwarmFailoverEvent.primary_swarm_key == swarm_key)
+            .order_by(desc(SwarmFailoverEvent.created_at))
+            .limit(10)
+        )
+    ).scalars().all()
+
+    return {
+        "swarm_key": swarm.swarm_key,
+        "execution_mode": swarm.execution_mode,
+        "health_status": swarm.health_status,
+        "circuit_state": swarm.circuit_state,
+        "consecutive_failures": swarm.consecutive_failures,
+        "current_version": swarm.current_version,
+        "metrics_snapshot": swarm.metrics_snapshot,
+        "recent_health_events": [
+            {
+                "event_type": e.event_type,
+                "health_status": e.health_status,
+                "failure_rate": e.failure_rate,
+                "avg_latency_ms": e.avg_latency_ms,
+                "details": e.details,
+                "recorded_at": e.recorded_at.isoformat() if e.recorded_at else None,
+            }
+            for e in events
+        ],
+        "recent_failovers": [
+            {
+                "idempotency_key": f.idempotency_key,
+                "standby_swarm_key": f.standby_swarm_key,
+                "status": f.status,
+                "reconciled_task_count": f.reconciled_task_count,
+                "outcome_verified": f.outcome_verified,
+                "created_at": f.created_at.isoformat() if f.created_at else None,
+            }
+            for f in failovers
+        ],
+    }
+
+
+@guardian_router.post("/swarms/{swarm_key}/failover")
+async def trigger_swarm_failover(
+    swarm_key: str,
+    req: SwarmFailoverRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        ev = await get_swarm_supervisor().trigger_failover(
+            db,
+            primary_swarm_key=swarm_key,
+            standby_swarm_key=req.standby_swarm_key,
+            reason=req.reason,
+            idempotency_key=req.idempotency_key,
+            required_capabilities=req.required_capabilities,
+            force=req.force,
+        )
+        return {
+            "idempotency_key": ev.idempotency_key,
+            "primary_swarm_key": ev.primary_swarm_key,
+            "standby_swarm_key": ev.standby_swarm_key,
+            "status": ev.status,
+            "reconciled_task_count": ev.reconciled_task_count,
+            "outcome_verified": ev.outcome_verified,
+        }
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@guardian_router.post("/swarms/{swarm_key}/isolate")
+async def isolate_or_set_swarm_mode(
+    swarm_key: str,
+    req: SwarmIsolateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await get_swarm_supervisor().set_swarm_mode(
+            db, swarm_key=swarm_key, target_mode=req.target_mode, reason=req.reason
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@guardian_router.post("/swarms/{swarm_key}/rollback")
+async def rollback_swarm_version(
+    swarm_key: str,
+    req: SwarmRollbackRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await get_swarm_supervisor().rollback_swarm_version(
+            db, swarm_key=swarm_key, target_version=req.target_version, reason=req.reason
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@guardian_router.get("/agents/{agent_key}/lifecycle")
+async def get_agent_lifecycle_history(agent_key: str, db: AsyncSession = Depends(get_db)):
+    return await get_swarm_supervisor().get_agent_lifecycle(db, agent_key)

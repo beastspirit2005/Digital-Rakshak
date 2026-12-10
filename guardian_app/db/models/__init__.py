@@ -29,6 +29,13 @@ from guardian_app.db.models.recovery import (
     PlanStatus,
     RiskLevel,
 )
+from guardian_app.db.models.swarm import (
+    AgentEvaluationRecord,
+    AgentReleaseRecord,
+    GuardianSwarmState,
+    SwarmFailoverEvent,
+    SwarmHealthEvent,
+)
 
 __all__ = [
     "GuardianEngine",
@@ -52,4 +59,9 @@ __all__ = [
     "NotificationPriority",
     "NotificationStatus",
     "GuardianMetric",
+    "GuardianSwarmState",
+    "SwarmHealthEvent",
+    "SwarmFailoverEvent",
+    "AgentReleaseRecord",
+    "AgentEvaluationRecord",
 ]
