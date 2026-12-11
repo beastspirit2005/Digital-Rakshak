@@ -53,6 +53,20 @@ class PlatformTelemetryClient:
             resp.raise_for_status()
             return resp.json()
 
+    async def fetch_evolution_telemetry(self) -> Dict[str, Any]:
+        """
+        Calls `GET {PLATFORM_BASE_URL}/internal/guardian/telemetry/evolution`
+        with HMAC-SHA256 + timestamp + nonce signature.
+        """
+        full_url = f"{self.base_url}/internal/guardian/telemetry/evolution"
+        parsed_path = urlparse(full_url).path
+        headers = sign_service_request(method="GET", path=parsed_path, body_bytes=b"")
+
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            resp = await client.get(full_url, headers=headers)
+            resp.raise_for_status()
+            return resp.json()
+
     async def invoke_bridge_action(
         self, action_type: str, plan_id: str, parameters: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:

@@ -438,3 +438,72 @@ async def proxy_agent_lifecycle(agent_key: str, admin: User = Depends(get_curren
     return await _forward_to_guardian(
         "GET", f"/v1/guardian/agents/{agent_key}/lifecycle", admin=admin
     )
+
+
+@guardian_proxy_router.post("/agents/{agent_key}/evaluations")
+async def proxy_submit_agent_evaluation(
+    agent_key: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    body = await request.json()
+    res = await _forward_to_guardian(
+        "POST", f"/v1/guardian/agents/{agent_key}/evaluations", json_body=body, admin=admin
+    )
+    db.add(AuditEvent(
+        actor_id=admin.id,
+        actor_role=admin.role,
+        action="GUARDIAN_AGENT_EVALUATION_SUBMITTED",
+        resource_type="guardian_agent_evolution",
+        resource_id=agent_key,
+        metadata_json={"candidate_version": body.get("candidate_version") if isinstance(body, dict) else None},
+    ))
+    await db.commit()
+    return res
+
+
+@guardian_proxy_router.post("/agents/{agent_key}/lifecycle/approve")
+async def proxy_approve_agent_lifecycle(
+    agent_key: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    body = await request.json()
+    res = await _forward_to_guardian(
+        "POST", f"/v1/guardian/agents/{agent_key}/lifecycle/approve", json_body=body, admin=admin
+    )
+    db.add(AuditEvent(
+        actor_id=admin.id,
+        actor_role=admin.role,
+        action="GUARDIAN_AGENT_RELEASE_APPROVED",
+        resource_type="guardian_agent_evolution",
+        resource_id=agent_key,
+        metadata_json=body if isinstance(body, dict) else {},
+    ))
+    await db.commit()
+    return res
+
+
+@guardian_proxy_router.post("/agents/{agent_key}/lifecycle/rollback")
+async def proxy_rollback_agent_lifecycle(
+    agent_key: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    body = await request.json()
+    res = await _forward_to_guardian(
+        "POST", f"/v1/guardian/agents/{agent_key}/lifecycle/rollback", json_body=body, admin=admin
+    )
+    db.add(AuditEvent(
+        actor_id=admin.id,
+        actor_role=admin.role,
+        action="GUARDIAN_AGENT_ROLLBACK_REQUESTED",
+        resource_type="guardian_agent_evolution",
+        resource_id=agent_key,
+        metadata_json=body if isinstance(body, dict) else {},
+    ))
+    await db.commit()
+    return res

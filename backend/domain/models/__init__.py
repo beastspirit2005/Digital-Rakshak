@@ -93,3 +93,20 @@ from domain.models.deception import (
     DeceptionIncident,
     ThreatIndicator,
 )
+
+# Phase 8 DR-VIS Voice Intelligence models
+from domain.models.voice import (
+    VoiceSession,
+    ConversationTurn,
+    VoiceAction,
+    VoiceActionApproval,
+    VoiceAuditEvent,
+)
+
+# Phase 10 Agent Evolution Framework models
+from domain.models.evolution import (
+    AgentEvaluationDataset,
+    PlatformAgentReleaseRecord,
+    PlatformAgentEvaluationRecord,
+    AgentShadowComparisonLog,
+)

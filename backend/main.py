@@ -179,6 +179,21 @@ def _cors_headers_for_request(request: Request) -> dict:
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError as SQLAlchemyTimeoutError
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+@app.exception_handler(SQLAlchemyTimeoutError)
+async def postgres_outage_exception_handler(request: Request, exc: Exception):
+    logger.error(f"PostgreSQL connection failure on {request.url}: {exc}")
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "DATABASE_UNAVAILABLE: Primary database connection temporarily unavailable.",
+            "status": "degraded",
+        },
+        headers=_cors_headers_for_request(request),
+    )
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
@@ -301,9 +316,11 @@ from api.v1.cases import router as cases_router
 from api.v1.graph import router as graph_router
 from api.v1.agents import router as agents_router
 from api.v1.registry import agent_registry_router, swarm_registry_router
+from api.v1.evolution import evolution_router
 from api.v1.investigations import investigations_router
 from api.v1.deception_decoys import router as deception_decoy_router
 from api.v1.deception import router as deception_router
+from api.v1.voice import router as voice_router
 from api.v1.takedowns import router as takedowns_router
 from api.v1.health import router as health_router
 from api.v1.analytics import router as analytics_router
@@ -337,11 +354,13 @@ app.include_router(users_router, prefix=f"{settings.API_V1_STR}/users", tags=["u
 app.include_router(cases_router, prefix=f"{settings.API_V1_STR}/cases", tags=["cases"])
 app.include_router(graph_router, prefix=f"{settings.API_V1_STR}/graph", tags=["graph"])
 app.include_router(agents_router, prefix=f"{settings.API_V1_STR}/agents", tags=["agents"])
+app.include_router(evolution_router, prefix=f"{settings.API_V1_STR}/agents", tags=["Agent Evolution Framework"])
 app.include_router(agent_registry_router, prefix=f"{settings.API_V1_STR}/agents", tags=["Agent Registry"])
 app.include_router(swarm_registry_router, prefix=f"{settings.API_V1_STR}/swarms", tags=["Swarm Registry"])
 app.include_router(investigations_router, prefix=f"{settings.API_V1_STR}/investigations", tags=["Investigative Orchestrator"])
 app.include_router(deception_decoy_router, prefix=f"{settings.API_V1_STR}/decoy", tags=["Defensive Deception Gateways"])
 app.include_router(deception_router, prefix=f"{settings.API_V1_STR}/deception", tags=["Defensive Deception Intelligence"])
+app.include_router(voice_router, prefix=f"{settings.API_V1_STR}/voice", tags=["Voice Intelligence System"])
 app.include_router(takedowns_router, prefix=f"{settings.API_V1_STR}/takedowns", tags=["takedowns"])
 app.include_router(transactions_router, prefix=f"{settings.API_V1_STR}/transactions", tags=["transactions"])
 app.include_router(analytics_router, prefix=f"{settings.API_V1_STR}")

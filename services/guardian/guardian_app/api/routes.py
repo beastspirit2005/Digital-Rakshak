@@ -456,6 +456,7 @@ async def update_engine_autonomy(
 # ── Phase 6: Multi-Swarm Supervision Endpoints ───────────────────────────────────────────────
 
 from guardian_app.clients.platform_client import platform_client  # noqa: E402
+from guardian_app.core.evolution_governor import get_evolution_governor  # noqa: E402
 from guardian_app.core.swarm_supervisor import get_swarm_supervisor  # noqa: E402
 from guardian_app.db.models.swarm import (  # noqa: E402
     GuardianSwarmState,
@@ -463,6 +464,9 @@ from guardian_app.db.models.swarm import (  # noqa: E402
     SwarmHealthEvent,
 )
 from guardian_app.schemas.events import (  # noqa: E402
+    AgentEvaluationSubmissionRequest,
+    AgentReleaseApprovalRequest,
+    AgentRollbackRequest,
     SwarmFailoverRequest,
     SwarmIsolateRequest,
     SwarmRollbackRequest,
@@ -634,3 +638,72 @@ async def rollback_swarm_version(
 @guardian_router.get("/agents/{agent_key}/lifecycle")
 async def get_agent_lifecycle_history(agent_key: str, db: AsyncSession = Depends(get_db)):
     return await get_swarm_supervisor().get_agent_lifecycle(db, agent_key)
+
+
+@guardian_router.post("/agents/{agent_key}/evaluations")
+async def submit_agent_evaluation(
+    agent_key: str,
+    req: AgentEvaluationSubmissionRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_evolution_governor().evaluate_candidate(
+        db,
+        agent_key=agent_key,
+        candidate_version=req.candidate_version,
+        baseline_version=req.baseline_version,
+        evaluation_stage=req.evaluation_stage,
+        accuracy=req.accuracy,
+        precision=req.precision,
+        recall=req.recall,
+        false_positive_rate=req.false_positive_rate,
+        false_negative_rate=req.false_negative_rate,
+        evidence_grounding_score=req.evidence_grounding_score,
+        avg_latency_ms=req.avg_latency_ms,
+        resource_consumption_mb=req.resource_consumption_mb,
+        security_robustness_score=req.security_robustness_score,
+        generation_number=req.generation_number,
+        shadow_agreement_rate=req.shadow_agreement_rate,
+        metrics_payload=req.metrics_payload,
+    )
+
+
+@guardian_router.post("/agents/{agent_key}/lifecycle/approve")
+async def approve_agent_release_lifecycle(
+    agent_key: str,
+    req: AgentReleaseApprovalRequest,
+    db: AsyncSession = Depends(get_db),
+    actor: tuple[uuid.UUID, str] = Depends(_actor_snapshot),
+):
+    try:
+        return await get_evolution_governor().approve_release(
+            db,
+            agent_key=agent_key,
+            candidate_version=req.candidate_version,
+            admin_email=actor[1],
+            execute_remote=req.execute_remote,
+            notes=req.notes,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@guardian_router.post("/agents/{agent_key}/lifecycle/rollback")
+async def rollback_agent_release_lifecycle(
+    agent_key: str,
+    req: AgentRollbackRequest,
+    db: AsyncSession = Depends(get_db),
+    actor: tuple[uuid.UUID, str] = Depends(_actor_snapshot),
+):
+    try:
+        return await get_evolution_governor().rollback_agent_version(
+            db,
+            agent_key=agent_key,
+            target_version=req.target_version,
+            reason=req.reason,
+            admin_email=actor[1],
+            execute_remote=req.execute_remote,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))

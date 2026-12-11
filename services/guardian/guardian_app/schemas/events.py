@@ -202,3 +202,33 @@ class SwarmIsolateRequest(BaseModel):
 class SwarmRollbackRequest(BaseModel):
     target_version: Optional[str] = Field(None, max_length=32)
     reason: str = Field(..., min_length=3, max_length=500)
+
+
+class AgentEvaluationSubmissionRequest(BaseModel):
+    candidate_version: str = Field(..., min_length=1, max_length=32)
+    baseline_version: Optional[str] = Field(None, max_length=32)
+    evaluation_stage: str = Field("OFFLINE_EVAL", max_length=32)
+    accuracy: float = Field(..., ge=0.0, le=1.0)
+    precision: float = Field(..., ge=0.0, le=1.0)
+    recall: float = Field(..., ge=0.0, le=1.0)
+    false_positive_rate: float = Field(0.0, ge=0.0, le=1.0)
+    false_negative_rate: float = Field(0.0, ge=0.0, le=1.0)
+    evidence_grounding_score: float = Field(1.0, ge=0.0, le=1.0)
+    avg_latency_ms: float = Field(0.0, ge=0.0)
+    resource_consumption_mb: float = Field(16.0, ge=0.0)
+    security_robustness_score: float = Field(1.0, ge=0.0, le=1.0)
+    generation_number: int = Field(2, ge=1, le=100)
+    shadow_agreement_rate: float = Field(0.0, ge=0.0, le=1.0)
+    metrics_payload: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentReleaseApprovalRequest(BaseModel):
+    candidate_version: str = Field(..., min_length=1, max_length=32)
+    execute_remote: bool = False
+    notes: Optional[str] = Field(None, max_length=1000)
+
+
+class AgentRollbackRequest(BaseModel):
+    target_version: Optional[str] = Field(None, max_length=32)
+    reason: str = Field(..., min_length=3, max_length=500)
+    execute_remote: bool = False

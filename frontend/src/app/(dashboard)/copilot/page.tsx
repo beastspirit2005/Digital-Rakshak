@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Rise } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
+import { VoiceAssistantPanel } from "@/components/voice/VoiceAssistantPanel";
 
 export default function CopilotPage() {
   const [isRecording, setIsRecording] = useState(false);
@@ -342,6 +343,10 @@ toast("success", "Case submitted to the national database.");
             </Card>
           </Rise>
         </div>
+
+        <Rise index={4}>
+          <VoiceAssistantPanel />
+        </Rise>
       </div>
 
       

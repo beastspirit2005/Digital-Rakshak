@@ -418,6 +418,71 @@ async def get_deception_telemetry(
     }
 
 
+@router.get("/telemetry/evolution", response_model=Dict[str, Any])
+async def get_evolution_telemetry(
+    db: AsyncSession = Depends(get_db),
+    _auth_meta: Tuple[str, str] = Depends(verify_guardian_hmac_request),
+) -> Dict[str, Any]:
+    """
+    Sanitized Phase 10 agent evolution telemetry for Guardian.
+    Exposes release lifecycle stages, canary/shadow metrics, and evaluation benchmarks only.
+    Zero case text, zero complainant data, zero evidence content.
+    """
+    from domain.models.evolution import PlatformAgentEvaluationRecord, PlatformAgentReleaseRecord
+
+    releases = (
+        await db.execute(
+            select(PlatformAgentReleaseRecord)
+            .order_by(PlatformAgentReleaseRecord.updated_at.desc())
+            .limit(50)
+        )
+    ).scalars().all()
+    evaluations = (
+        await db.execute(
+            select(PlatformAgentEvaluationRecord)
+            .order_by(PlatformAgentEvaluationRecord.evaluated_at.desc())
+            .limit(50)
+        )
+    ).scalars().all()
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "releases": [
+            {
+                "agent_key": r.agent_key,
+                "version": r.version,
+                "generation_number": r.generation_number,
+                "previous_approved_version": r.previous_approved_version,
+                "rollback_target_version": r.rollback_target_version,
+                "lifecycle_stage": r.lifecycle_stage,
+                "shadow_agreement_rate": r.shadow_agreement_rate,
+                "canary_traffic_percent": r.canary_traffic_percent,
+                "is_approved": r.is_approved,
+                "guardian_release_approved": r.guardian_release_approved,
+            }
+            for r in releases
+        ],
+        "evaluations": [
+            {
+                "agent_key": e.agent_key,
+                "candidate_version": e.candidate_version,
+                "baseline_version": e.baseline_version,
+                "accuracy": e.accuracy,
+                "precision": e.precision,
+                "recall": e.recall,
+                "false_positive_rate": e.false_positive_rate,
+                "false_negative_rate": e.false_negative_rate,
+                "evidence_grounding_score": e.evidence_grounding_score,
+                "avg_latency_ms": e.avg_latency_ms,
+                "security_robustness_score": e.security_robustness_score,
+                "regression_delta": e.regression_delta,
+                "overall_passed": e.overall_passed,
+            }
+            for e in evaluations
+        ],
+    }
+
+
 @router.post("/actions/{action_type}", response_model=Dict[str, Any])
 async def execute_bridge_action(
     action_type: str,
@@ -589,6 +654,110 @@ async def execute_bridge_action(
         ))
         await db.commit()
         return {"status": "EXECUTED", "swarm_key": swarm_key, "previous_version": prev_ver, "current_version": rollback_ver.version}
+
+    if normalized_action == "AGENT_PROMOTE":
+        from domain.models.evolution import PlatformAgentEvaluationRecord, PlatformAgentReleaseRecord
+        from domain.models.registry import AgentDefinition, AgentVersion
+
+        agent_key = str(params.get("agent_key") or "").strip()
+        candidate_version = str(params.get("candidate_version") or "").strip()
+        approved_by = str(params.get("approved_by") or "").strip()
+        idem_key = str(params.get("idempotency_key") or payload.plan_id).strip()
+        if not agent_key or not candidate_version or not approved_by:
+            raise HTTPException(status_code=400, detail="agent_key, candidate_version, and approved_by are required.")
+
+        already_done = (
+            await db.execute(
+                select(AuditEvent).where(
+                    AuditEvent.action == "GUARDIAN_BRIDGE_AGENT_PROMOTED",
+                    AuditEvent.resource_id == idem_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if already_done is not None:
+            return {"status": "IDEMPOTENT_REPLAY", "idempotency_key": idem_key, **(already_done.metadata_json or {})}
+
+        eval_rec = (
+            await db.execute(
+                select(PlatformAgentEvaluationRecord)
+                .where(
+                    PlatformAgentEvaluationRecord.agent_key == agent_key,
+                    PlatformAgentEvaluationRecord.candidate_version == candidate_version,
+                )
+                .order_by(PlatformAgentEvaluationRecord.evaluated_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if eval_rec is None or not eval_rec.overall_passed:
+            raise HTTPException(status_code=409, detail="Promotion rejected: candidate has not passed evaluation/regression gates.")
+
+        agent = (await db.execute(select(AgentDefinition).where(AgentDefinition.agent_key == agent_key))).scalar_one_or_none()
+        release = (
+            await db.execute(
+                select(PlatformAgentReleaseRecord).where(
+                    PlatformAgentReleaseRecord.agent_key == agent_key,
+                    PlatformAgentReleaseRecord.version == candidate_version,
+                )
+            )
+        ).scalar_one_or_none()
+        if not agent or not release:
+            raise HTTPException(status_code=404, detail=f"Candidate release '{agent_key}@{candidate_version}' not found.")
+
+        prev_ver = agent.current_version
+        ver_row = (
+            await db.execute(
+                select(AgentVersion).where(
+                    AgentVersion.agent_id == agent.id,
+                    AgentVersion.version == candidate_version,
+                )
+            )
+        ).scalar_one_or_none()
+        if ver_row is not None:
+            ver_row.is_approved = True
+            ver_row.status = "APPROVED"
+            ver_row.approved_by_snapshot = approved_by
+
+        agent.current_version = candidate_version
+        release.previous_approved_version = prev_ver
+        release.rollback_target_version = prev_ver
+        release.lifecycle_stage = "PRODUCTION"
+        release.is_approved = True
+        release.guardian_release_approved = True
+        release.canary_traffic_percent = 0
+        release.human_approved_by_snapshot = approved_by
+        release.human_approved_at = datetime.now(timezone.utc)
+
+        db.add(AuditEvent(
+            actor_id=None,
+            actor_role="guardian_service",
+            action="GUARDIAN_BRIDGE_AGENT_PROMOTED",
+            resource_type="agent_release",
+            resource_id=idem_key,
+            metadata_json={"agent_key": agent_key, "previous_version": prev_ver, "current_version": candidate_version},
+        ))
+        await db.commit()
+        return {"status": "EXECUTED", "agent_key": agent_key, "previous_version": prev_ver, "current_version": candidate_version}
+
+    if normalized_action == "AGENT_ROLLBACK":
+        from raic.evolution.service import EvolutionGovernanceError, EvolutionNotFoundError, agent_evolution_service
+
+        agent_key = str(params.get("agent_key") or "").strip()
+        target_version = str(params.get("target_version") or "").strip() or None
+        reason = str(params.get("reason") or "Guardian remote rollback triggered.").strip()
+        approved_by = str(params.get("approved_by") or "guardian_service").strip()
+        try:
+            res = await agent_evolution_service.rollback_generation(
+                db,
+                agent_key=agent_key,
+                target_version=target_version,
+                reason=reason,
+                actor_label=approved_by,
+            )
+            return {"status": "EXECUTED", **res}
+        except EvolutionNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except EvolutionGovernanceError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
 
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
