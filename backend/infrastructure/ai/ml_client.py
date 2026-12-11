@@ -69,7 +69,11 @@ class RakshakCoreClient:
         if has_onnx or has_pytorch:
             return True
 
-        if os.getenv("RAKSHAK_OFFLINE", "0") == "1":
+        if (
+            os.getenv("RAKSHAK_OFFLINE", "0") == "1"
+            or bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+            or (not ML_AVAILABLE and not ONNX_AVAILABLE)
+        ):
             return False
 
         release_url = os.getenv(
@@ -80,9 +84,9 @@ class RakshakCoreClient:
         import urllib.request
         import tarfile
 
-        os.makedirs(target_dir, exist_ok=True)
         archive_path = os.path.join(target_dir, "model_archive.tar.gz")
         try:
+            os.makedirs(target_dir, exist_ok=True)
             req = urllib.request.Request(
                 release_url,
                 headers={"User-Agent": "DigitalRakshak-Backend/2.0"}

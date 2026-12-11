@@ -360,3 +360,37 @@ async def test_phase4_multi_swarm_drio_execution_with_real_canonical_agents(tmp_
     assert "evidence_agent" in result.report.agents_activated
     assert "threat_agent" in result.report.agents_activated
     assert result.report.overall_decision in ("SCAM", "SUSPICIOUS")
+
+
+@pytest.mark.asyncio
+async def test_behaviour_runtime_degrades_gracefully_on_readonly_serverless_fs(monkeypatch):
+    """
+    Regression test for Vercel Serverless `[Errno 30] Read-only file system`:
+    BehaviourRuntime / RakshakCoreClient must fall back cleanly to heuristics
+    without attempting unguarded writes or raising OSError.
+    """
+    import errno
+    from infrastructure.ai.ml_client import RakshakCoreClient
+    from rie.runtimes.behaviour_runtime import RakshakBehaviourRuntime
+    from raic.capabilities.behaviour_capability import BehaviourCapability
+
+    def _fail_rofs(*args, **kwargs):
+        raise OSError(errno.EROFS, "Read-only file system", "/var/task/models")
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setenv("RAKSHAK_OFFLINE", "0")
+    monkeypatch.setattr("os.makedirs", _fail_rofs)
+
+    client = RakshakCoreClient(model_version="1.0")
+    client.model_dir = "/nonexistent-ro-dir/v1.0"
+    assert client.load_model() is False
+
+    monkeypatch.setenv("VERCEL", "1")
+    cap = BehaviourCapability(RakshakBehaviourRuntime())
+    cap_res = await cap.invoke({
+        "text": "Urgent SBI KYC blocked! Install AnyDesk APK and verify OTP within 2 hours.",
+        "task_type": "fraud_behaviour_analysis",
+    })
+    assert any("Impersonation" in b or "Urgency" in b for b in cap_res["behaviors"])
+    assert cap_res["confidence"] >= 0.7
+
