@@ -429,3 +429,151 @@ async def test_voice_turn_flushes_parent_rows_before_audit_event():
     assert "flush" in events[idx_action:idx_audit]
     assert events[-1] == "commit"
 
+
+@pytest.mark.asyncio
+async def test_voice_turn_returns_masked_user_transcript_and_context_case_propagation():
+    """
+    Verifies two DR-VIS unified improvements:
+    1. `user_transcript` is returned with PII (phone/account digits) masked.
+    2. `turn_context.case_number` auto-populates case investigation tools when the speaker omits the ID.
+    """
+    officer = _make_user("police")
+    session_obj = VoiceSession(
+        id=uuid.uuid4(),
+        session_code="VIS-CTXCASE",
+        user_id=officer.id,
+        role_snapshot="police",
+        assistant_profile="POLICE_ASSISTANT",
+        preferred_language="en",
+        status="ACTIVE",
+        context_state={},
+        started_at=datetime.now(timezone.utc),
+    )
+    case_mock = MagicMock(
+        id=uuid.uuid4(),
+        case_number="DR-2026-0099",
+        assigned_to=officer.id,
+        submitted_by=uuid.uuid4(),
+        status="under_review",
+    )
+    db = _mock_async_db([
+        _FakeScalarResult([0]),          # turn_count
+        _FakeScalarResult([case_mock]),  # Case lookup from context
+        _FakeScalarResult([]),           # Evidence rows
+        _FakeScalarResult([]),           # InvestigationReport
+    ])
+
+    with patch("vis.orchestrator.record_audit_event_safe", AsyncMock()):
+        res = await VoiceIntelligenceService.process_turn(
+            db,
+            session=session_obj,
+            user=officer,
+            utterance_text="What evidence is missing? Caller phone 9876543210",
+            input_mode="TEXT",
+            turn_context={
+                "current_route": "/workbench/workspace/DR-2026-0099",
+                "case_number": "DR-2026-0099",
+            },
+        )
+
+    assert "******3210" in res["user_transcript"]
+    assert "9876543210" not in res["user_transcript"]
+    assert res["action"]["tool_name"] == "identify_missing_evidence"
+    assert res["action"]["status"] == "EXECUTED"
+    assert res["action"]["result_summary"]["case_number"] == "DR-2026-0099"
+    assert "DR-2026-0099" in res["response_text"]
+
+
+@pytest.mark.asyncio
+async def test_llm_fallback_cannot_bypass_deterministic_rbac():
+    """
+    Even if Groq fallback suggests a privileged tool, `validate_tool_permission`
+    must deterministically deny cross-role execution.
+    """
+    citizen = _make_user("citizen")
+    session_obj = VoiceSession(
+        id=uuid.uuid4(),
+        session_code="VIS-LLMRBAC",
+        user_id=citizen.id,
+        role_snapshot="citizen",
+        assistant_profile="CITIZEN_ASSISTANT",
+        preferred_language="en",
+        status="ACTIVE",
+        context_state={},
+        started_at=datetime.now(timezone.utc),
+    )
+    db = _mock_async_db([
+        _FakeScalarResult([0]),  # turn_count
+    ])
+
+    mocked_llm = AsyncMock(return_value={
+        "intent_name": "AI_GET_GUARDIAN_SYSTEM_SUMMARY",
+        "confidence": 0.85,
+        "tool_name": "get_guardian_system_summary",
+        "arguments": {},
+    })
+
+    with patch("vis.orchestrator.classify_intent_llm_fallback", mocked_llm), patch(
+        "vis.orchestrator.record_audit_event_safe", AsyncMock()
+    ):
+        res = await VoiceIntelligenceService.process_turn(
+            db,
+            session=session_obj,
+            user=citizen,
+            utterance_text="Please explain what I can review here",
+            input_mode="TEXT",
+        )
+
+    assert mocked_llm.await_count == 1
+    assert res["action"]["tool_name"] == "get_guardian_system_summary"
+    assert res["action"]["status"] == "DENIED_RBAC"
+
+
+@pytest.mark.asyncio
+async def test_llm_fallback_conversational_reply_respects_masking():
+    """
+    Conversational replies emitted by Groq fallback must still pass through spoken PII masking.
+    """
+    citizen = _make_user("citizen")
+    session_obj = VoiceSession(
+        id=uuid.uuid4(),
+        session_code="VIS-LLMMASK",
+        user_id=citizen.id,
+        role_snapshot="citizen",
+        assistant_profile="CITIZEN_ASSISTANT",
+        preferred_language="en",
+        status="ACTIVE",
+        context_state={},
+        started_at=datetime.now(timezone.utc),
+    )
+    db = _mock_async_db([
+        _FakeScalarResult([0]),  # turn_count
+    ])
+
+    mocked_llm = AsyncMock(return_value={
+        "intent_name": "CONVERSATIONAL_GUIDANCE",
+        "confidence": 0.80,
+        "tool_name": "explain_cyber_fraud",
+        "arguments": {
+            "custom_reply": "You can check updates here; never share OTP 482910 or call 9811223344.",
+            "current_route": "/citizen",
+        },
+    })
+
+    with patch("vis.orchestrator.classify_intent_llm_fallback", mocked_llm), patch(
+        "vis.orchestrator.record_audit_event_safe", AsyncMock()
+    ):
+        res = await VoiceIntelligenceService.process_turn(
+            db,
+            session=session_obj,
+            user=citizen,
+            utterance_text="Where should I look next?",
+            input_mode="TEXT",
+        )
+
+    assert res["action"]["status"] == "EXECUTED"
+    assert "9811223344" not in res["response_text"]
+    assert "******3344" in res["response_text"]
+    assert "482910" not in res["response_text"]
+
+

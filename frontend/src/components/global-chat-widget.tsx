@@ -4,10 +4,12 @@ import { useState, useEffect, useRef } from "react";
 import { useAuthStore } from "@/lib/auth-store";
 import { api } from "@/lib/api";
 import axios from "axios";
-import { Send, Bot, Trash2, X, Sparkles, Headphones, Loader2, Mic } from "lucide-react";
+import { Send, Bot, Trash2, X, Sparkles, Headphones, Loader2, Mic, Maximize2 } from "lucide-react";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { useVoiceStore } from "@/lib/voice-store";
+import { VoiceAssistantPanel } from "@/components/voice/VoiceAssistantPanel";
 import { cn } from "@/lib/utils";
 
 interface Message {
@@ -29,7 +31,7 @@ function stripThinkingTags(content: string): string {
 export function GlobalChatWidget() {
   const { user, token } = useAuthStore();
   const pathname = usePathname();
-  const [isOpen, setIsOpen] = useState(false);
+  const { drawerOpen, activeTab, toggleDrawer, setDrawerOpen, setActiveTab } = useVoiceStore();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -39,6 +41,18 @@ export function GlobalChatWidget() {
   const [isEscalating, setIsEscalating] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setActiveTab("drvis");
+        toggleDrawer();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setActiveTab, toggleDrawer]);
 
   const isProUser = Boolean(
     user?.is_pro ||
@@ -106,10 +120,10 @@ export function GlobalChatWidget() {
   }, [messages, user]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (drawerOpen && activeTab === "help") {
       messagesEndRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
     }
-  }, [messages, isOpen, reduced]);
+  }, [messages, drawerOpen, activeTab, reduced]);
 
   const handleClearChat = () => {
     setMessages([]);
@@ -176,81 +190,123 @@ export function GlobalChatWidget() {
   };
 
   if (!user) return null;
-  
-  // Hide widget on dedicated help/support pages to avoid confusion
-  if (pathname === "/help" || pathname === "/admin/support") return null;
+
+  // Hide floating dock on dedicated full-screen /voice workspace
+  if (pathname === "/voice") return null;
 
   return (
     <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex flex-col items-end">
       <AnimatePresence>
-        {isOpen && (
+        {drawerOpen && (
           <motion.div
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="mb-3 w-[380px] h-[560px] max-h-[75vh] max-w-[calc(100vw-2rem)] bg-surface rounded-card shadow-card border border-line flex flex-col overflow-hidden"
+            className="mb-3 w-[410px] h-[590px] max-h-[78vh] max-w-[calc(100vw-2rem)] bg-surface rounded-card shadow-card border border-line flex flex-col overflow-hidden"
           >
             {/* header */}
-            <div className="bg-surface-2 px-4 py-3 flex flex-col gap-2.5 shrink-0">
+            <div className="bg-surface-2 px-4 py-3 flex flex-col gap-2.5 shrink-0 border-b border-line">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Bot className="w-4 h-4 text-ink" />
+                  {activeTab === "drvis" ? (
+                    <Mic className="w-4 h-4 text-accent" />
+                  ) : (
+                    <Bot className="w-4 h-4 text-ink" />
+                  )}
                   <span className="font-display font-semibold text-sm text-ink">
-                    Rakshak assistant
+                    {activeTab === "drvis" ? "DR-VIS Voice Assistant" : "Rakshak Help Chat"}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <Link
                     href="/voice"
-                    onClick={() => setIsOpen(false)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-pill bg-accent/15 text-accent-text hover:bg-accent/25 text-[11px] font-semibold transition-colors mr-1"
-                    title="Open full DR-VIS Multilingual Voice Assistant"
-                  >
-                    <Mic className="w-3 h-3" />
-                    <span>Voice UI</span>
-                  </Link>
-                  <button
-                    onClick={handleClearChat}
-                    className="p-1.5 rounded-pill text-ink-3 hover:text-danger hover:bg-surface transition-colors"
-                    title="Clear conversation"
-                    aria-label="Clear conversation"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => setIsOpen(false)}
+                    onClick={() => setDrawerOpen(false)}
                     className="p-1.5 rounded-pill text-ink-3 hover:text-ink hover:bg-surface transition-colors"
-                    aria-label="Close chat"
+                    title="Expand full Voice Command Center (/voice)"
+                    aria-label="Open full Voice Command Center"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </Link>
+                  {activeTab === "help" && (
+                    <button
+                      onClick={handleClearChat}
+                      className="p-1.5 rounded-pill text-ink-3 hover:text-danger hover:bg-surface transition-colors"
+                      title="Clear conversation"
+                      aria-label="Clear conversation"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setDrawerOpen(false)}
+                    className="p-1.5 rounded-pill text-ink-3 hover:text-ink hover:bg-surface transition-colors"
+                    aria-label="Close assistant"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <select
-                  value={aiMode}
-                  onChange={(e) => setAiMode(e.target.value)}
-                  className="h-8 flex-1 rounded-control bg-surface border border-line px-2 text-xs text-ink focus:border-accent-text focus:outline-none"
-                  aria-label="AI engine"
+              {/* Mode Switcher */}
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-control bg-surface border border-line text-xs">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("drvis")}
+                  className={cn(
+                    "py-1.5 rounded-control font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
+                    activeTab === "drvis"
+                      ? "bg-accent text-accent-ink shadow-xs"
+                      : "text-ink-2 hover:text-ink"
+                  )}
                 >
-                  <option value="groq">Groq — cloud</option>
-                  <option value="ollama">Ollama — local</option>
-                </select>
-                {user.role === "admin" && (
-                  <input
-                    type="text"
-                    value={caseId}
-                    onChange={(e) => setCaseId(e.target.value)}
-                    placeholder="Case ID (optional)"
-                    className="h-8 flex-1 rounded-control bg-surface border border-line px-2 text-xs text-ink placeholder:text-ink-3 focus:border-accent-text focus:outline-none"
-                  />
-                )}
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Voice (DR-VIS)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("help")}
+                  className={cn(
+                    "py-1.5 rounded-control font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
+                    activeTab === "help"
+                      ? "bg-accent text-accent-ink shadow-xs"
+                      : "text-ink-2 hover:text-ink"
+                  )}
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>Help Q&amp;A</span>
+                </button>
               </div>
+
+              {activeTab === "help" && (
+                <div className="flex items-center gap-2">
+                  <select
+                    value={aiMode}
+                    onChange={(e) => setAiMode(e.target.value)}
+                    className="h-8 flex-1 rounded-control bg-surface border border-line px-2 text-xs text-ink focus:border-accent-text focus:outline-none"
+                    aria-label="AI engine"
+                  >
+                    <option value="groq">Groq — cloud</option>
+                    <option value="ollama">Ollama — local</option>
+                  </select>
+                  {user.role === "admin" && (
+                    <input
+                      type="text"
+                      value={caseId}
+                      onChange={(e) => setCaseId(e.target.value)}
+                      placeholder="Case ID (optional)"
+                      className="h-8 flex-1 rounded-control bg-surface border border-line px-2 text-xs text-ink placeholder:text-ink-3 focus:border-accent-text focus:outline-none"
+                    />
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Pro Priority Support Bar */}
+            {activeTab === "drvis" ? (
+              <VoiceAssistantPanel compact />
+            ) : (
+              <>
+                {/* Pro Priority Support Bar */}
             <div className="px-3.5 py-1.5 bg-gradient-to-r from-amber-500/10 via-sky-500/10 to-indigo-500/10 border-b border-line flex items-center justify-between text-xs shrink-0">
               {isProUser ? (
                 <>
@@ -394,6 +450,8 @@ export function GlobalChatWidget() {
                 )}
               </div>
             </div>
+              </>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -401,11 +459,12 @@ export function GlobalChatWidget() {
       <motion.button
         whileHover={reduced ? undefined : { scale: 1.05 }}
         whileTap={reduced ? undefined : { scale: 0.95 }}
-        onClick={() => setIsOpen(!isOpen)}
-        aria-label={isOpen ? "Close assistant" : "Open assistant"}
+        onClick={toggleDrawer}
+        aria-label={drawerOpen ? "Close assistant" : "Open voice & AI assistant"}
+        title="Open DR-VIS Voice & AI Assistant (Ctrl+J)"
         className="w-13 h-13 bg-ink text-bg rounded-pill flex items-center justify-center shadow-card"
       >
-        {isOpen ? <X className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
+        {drawerOpen ? <X className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
       </motion.button>
     </div>
   );

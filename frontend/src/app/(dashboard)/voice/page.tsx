@@ -2,29 +2,46 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldCheck, Navigation, Lock, Terminal } from "lucide-react";
+import { ShieldCheck, Navigation, Lock, Terminal, History, FileText, RefreshCw } from "lucide-react";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardHeader, Inset } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Rise } from "@/components/ui/motion";
+import { useToast } from "@/components/ui/toast";
 import { VoiceAssistantPanel } from "@/components/voice/VoiceAssistantPanel";
+import { formatApiError } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
+import { useVoiceStore } from "@/lib/voice-store";
 import { voiceApi } from "@/services/voiceApi";
-import type { VoiceProfileInfo } from "@/types/voice";
+import type {
+  VoiceAuditEventSummary,
+  VoiceProfileInfo,
+  VoiceSessionResponse,
+  VoiceTurnResponse,
+} from "@/types/voice";
 
 export default function VoiceIntelligencePage() {
+  const toast = useToast();
   const { token, user } = useAuthStore();
+  const { replaceTurns } = useVoiceStore();
+
+  const [tab, setTab] = useState<"assistant" | "history" | "audit">("assistant");
   const [profile, setProfile] = useState<VoiceProfileInfo | null>(null);
+  const [sessions, setSessions] = useState<VoiceSessionResponse[]>([]);
+  const [auditEvents, setAuditEvents] = useState<VoiceAuditEventSummary[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
 
   useEffect(() => {
+    if (!token) return;
     let active = true;
     (async () => {
       try {
         const res = await voiceApi.getProfile(token);
         if (active) setProfile(res);
       } catch {
-        // Panel shows detailed error cleanly
+        // Panel shows detailed profile error cleanly
       }
     })();
     return () => {
@@ -32,24 +49,151 @@ export default function VoiceIntelligencePage() {
     };
   }, [token]);
 
+  const loadHistoryAndAudit = async () => {
+    if (!token) return;
+    setLoadingLogs(true);
+    try {
+      const [sessList, audits] = await Promise.all([
+        voiceApi.listSessions(20, token),
+        voiceApi.listAuditEvents(30, token),
+      ]);
+      setSessions(sessList || []);
+      setAuditEvents(audits || []);
+    } catch (err) {
+      toast("danger", formatApiError(err, "Unable to load session history or audit records."));
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  const handleTabSwitch = (nextTab: "assistant" | "history" | "audit") => {
+    setTab(nextTab);
+    if (nextTab !== "assistant" && sessions.length === 0) {
+      void loadHistoryAndAudit();
+    }
+  };
+
+  const handleLoadSession = async (sess: VoiceSessionResponse) => {
+    try {
+      const detail = await voiceApi.getSessionDetail(sess.id, token);
+      const restoredTurns: VoiceTurnResponse[] = (detail.turns || []).map((t) => ({
+        turn_id: t.id,
+        turn_number: t.turn_number,
+        detected_language: t.detected_language,
+        user_transcript: t.raw_transcript_masked,
+        intent_name: t.intent_name || "HISTORICAL_TURN",
+        prompt_injection_flagged: t.prompt_injection_flagged,
+        response_text: t.spoken_response_masked,
+        tts: {
+          text_for_speech: t.spoken_response_masked,
+          language: t.detected_language,
+          bcp47_locale: t.detected_language === "hi" ? "hi-IN" : "en-IN",
+          voice_profile: "restored",
+          masked: true,
+          synthesis_mode: "web_speech_or_client_tts",
+        },
+        action: null,
+      }));
+      replaceTurns(sess, restoredTurns);
+      setTab("assistant");
+      toast("success", `Loaded session ${sess.session_code} (${restoredTurns.length} turns).`);
+    } catch (err) {
+      toast("danger", formatApiError(err, "Could not load past session."));
+    }
+  };
+
   return (
     <div className="space-y-6 pt-2">
       <Rise>
         <PageHeader
-          title="DR-VIS Voice Intelligence"
-          sub="Role-scoped multilingual assistant (English, Hindi, Hinglish) enforcing backend RBAC, spoken PII masking, and non-voice action confirmations."
+          title="DR-VIS Voice Command Center"
+          sub="Full-screen role assistant, past session history, and security audit trail—or open the floating dock anytime with Ctrl+J."
           actions={
-            <Badge tone="accent">
-              <ShieldCheck className="w-3.5 h-3.5 mr-1" />
-              Role: {(user?.role || "citizen").toUpperCase()}
-            </Badge>
+            <div className="flex items-center gap-2">
+              <Badge tone="accent">
+                <ShieldCheck className="w-3.5 h-3.5 mr-1" />
+                Role: {(user?.role || "citizen").toUpperCase()}
+              </Badge>
+              {tab !== "assistant" && (
+                <Button variant="secondary" size="sm" onClick={loadHistoryAndAudit} loading={loadingLogs}>
+                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                  Refresh
+                </Button>
+              )}
+            </div>
           }
         />
       </Rise>
 
-      <Rise index={1}>
-        <VoiceAssistantPanel />
-      </Rise>
+      <div className="flex flex-wrap gap-2 border-b border-line pb-3">
+        <Button size="sm" variant={tab === "assistant" ? "primary" : "secondary"} onClick={() => handleTabSwitch("assistant")}>
+          Live Assistant
+        </Button>
+        <Button size="sm" variant={tab === "history" ? "primary" : "secondary"} onClick={() => handleTabSwitch("history")}>
+          <History className="w-3.5 h-3.5 mr-1" />
+          Past Sessions ({sessions.length})
+        </Button>
+        <Button size="sm" variant={tab === "audit" ? "primary" : "secondary"} onClick={() => handleTabSwitch("audit")}>
+          <FileText className="w-3.5 h-3.5 mr-1" />
+          Voice Audit Log ({auditEvents.length})
+        </Button>
+      </div>
+
+      {tab === "assistant" && (
+        <Rise index={1}>
+          <VoiceAssistantPanel />
+        </Rise>
+      )}
+
+      {tab === "history" && (
+        <Card>
+          <CardHeader title="Recent Voice Sessions" sub="Click any session to restore its turns into the assistant" />
+          <div className="p-5 space-y-2.5 text-xs">
+            {sessions.length === 0 ? (
+              <div className="py-8 text-center text-ink-3">No previous voice sessions recorded yet.</div>
+            ) : (
+              sessions.map((s) => (
+                <Inset key={s.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-bold text-ink">{s.session_code}</div>
+                    <div className="text-ink-3">
+                      Role: {s.role_snapshot} • Language: {s.preferred_language} • Status: {s.status}
+                    </div>
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => handleLoadSession(s)}>
+                    Restore Session
+                  </Button>
+                </Inset>
+              ))
+            )}
+          </div>
+        </Card>
+      )}
+
+      {tab === "audit" && (
+        <Card>
+          <CardHeader title="DR-VIS Security & Action Audit Log" sub="Immutable log of permitted, denied, injection-blocked, and confirmed turns" />
+          <div className="p-5 space-y-2 text-xs">
+            {auditEvents.length === 0 ? (
+              <div className="py-8 text-center text-ink-3">No voice audit events recorded yet.</div>
+            ) : (
+              auditEvents.map((ev) => (
+                <Inset key={ev.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-semibold text-ink">{ev.event_type}</div>
+                    <div className="text-ink-3">
+                      Actor Role: {ev.actor_role} • {ev.created_at ? new Date(ev.created_at).toLocaleString() : ""}
+                    </div>
+                  </div>
+                  <Badge tone={ev.outcome.includes("DENIED") || ev.outcome.includes("BLOCKED") ? "danger" : "success"}>
+                    {ev.outcome}
+                  </Badge>
+                </Inset>
+              ))
+            )}
+          </div>
+        </Card>
+      )}
 
       {profile && (
         <Rise index={2}>

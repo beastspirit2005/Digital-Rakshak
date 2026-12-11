@@ -52,10 +52,40 @@ export interface VoiceTurnResponse {
   turn_number: number;
   assistant_profile?: string;
   detected_language: string;
+  user_transcript?: string;
   intent_name: string;
   prompt_injection_flagged: boolean;
   response_text: string;
   tts: VoiceTtsPayload;
   action: VoiceActionSummary | null;
   stt_source?: string;
+}
+
+export interface VoiceSessionDetailResponse {
+  id: string;
+  session_code: string;
+  role_snapshot: string;
+  preferred_language: string;
+  status: string;
+  turns: Array<{
+    id: string;
+    turn_number: number;
+    detected_language: string;
+    raw_transcript_masked: string;
+    intent_name: string | null;
+    prompt_injection_flagged: boolean;
+    spoken_response_masked: string;
+    created_at?: string | null;
+  }>;
+}
+
+export interface VoiceAuditEventSummary {
+  id: string;
+  session_id?: string | null;
+  action_id?: string | null;
+  actor_role: string;
+  event_type: string;
+  outcome: string;
+  detail_json: Record<string, unknown>;
+  created_at?: string | null;
 }

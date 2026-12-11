@@ -7,10 +7,15 @@ and the caller's resolved `RoleAssistantProfile.approved_tools`.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, FrozenSet, Optional, Tuple
 
+import httpx
+
+from core.config import settings
 from vis.profiles import resolve_profile_for_role
 from vis.security import validate_navigation_route
 
@@ -232,6 +237,7 @@ _NAVIGATION_SYNONYMS: Dict[str, str] = {
     "guardian swarms": "/admin/guardian/swarms",
     "deception": "/admin/deception",
     "evolution": "/admin/evolution",
+    "ai upgrades": "/admin/evolution",
     "citizen": "/citizen",
 }
 
@@ -275,7 +281,12 @@ def _default_navigation_target(user_role: str, text_low: str) -> str:
     return "/report"
 
 
-def recognize_intent(text: str, language: str, user_role: str) -> Dict[str, Any]:
+def recognize_intent(
+    text: str,
+    language: str,
+    user_role: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Deterministic multilingual intent recognizer (English, Hindi, Hinglish) covering
     shared foundation intents plus Citizen, Police, Bank, and Admin capabilities.
@@ -284,7 +295,8 @@ def recognize_intent(text: str, language: str, user_role: str) -> Dict[str, Any]
     raw = str(text or "").strip()
     low = raw.lower()
     case_match = _CASE_NUMBER_RE.search(raw)
-    case_number = case_match.group(1).upper() if case_match else None
+    ctx_case = str((context or {}).get("case_number") or "").strip().upper()
+    case_number = case_match.group(1).upper() if case_match else (ctx_case if _CASE_NUMBER_RE.match(ctx_case) else None)
     amt_match = _INR_AMOUNT_RE.search(raw)
     amount_inr: Optional[float] = None
     if amt_match:
@@ -468,7 +480,7 @@ def recognize_intent(text: str, language: str, user_role: str) -> Dict[str, Any]
                 "estimated_loss_inr": amount_inr,
             },
         }
-    if any(k in low or k in raw for k in ("guide me", "how to report", "form", "help report", "kaise darj", "कैसे दर्ज")):
+    if any(k in low or k in raw for k in ("guide me", "how to report", "complaint form", "help report", "kaise darj", "कैसे दर्ज")) or re.search(r"\bform\b", low):
         return {
             "intent_name": "GUIDE_COMPLAINT_WORKFLOW",
             "confidence": 0.88,
@@ -476,10 +488,122 @@ def recognize_intent(text: str, language: str, user_role: str) -> Dict[str, Any]
             "arguments": {"scam_category": scam_category, "estimated_loss_inr": amount_inr, "language": language},
         }
 
-    # 10. Default: safe cyber-fraud guidance / helpline
+    # 10. Explicit cyber-fraud/UPI guidance keywords (preserve deterministic 1930 guidance)
+    if any(k in low or k in raw for k in ("upi", "scam", "fraud", "phishing", "1930", "madad", "bachao", "thagi", "dhokha", "cyber")):
+        return {
+            "intent_name": "CYBER_FRAUD_GUIDANCE",
+            "confidence": 0.88,
+            "tool_name": "explain_cyber_fraud",
+            "arguments": {"scam_category": scam_category, "language": language},
+            "fallback_match": False,
+        }
+
+    # 11. Unmatched generic query (eligible for safe Groq structured fallback if configured)
     return {
         "intent_name": "CYBER_FRAUD_GUIDANCE",
-        "confidence": 0.84,
+        "confidence": 0.72,
         "tool_name": "explain_cyber_fraud",
         "arguments": {"scam_category": scam_category, "language": language},
+        "fallback_match": True,
     }
+
+
+def _strip_thinking_and_extract_json(raw_text: str) -> Optional[Dict[str, Any]]:
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text or ""), flags=re.DOTALL).strip()
+    if "<think>" in cleaned:
+        cleaned = re.sub(r"<think>[\s\S]*$", "", cleaned, flags=re.DOTALL).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(cleaned[start : end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+async def classify_intent_llm_fallback(
+    *,
+    text: str,
+    language: str,
+    user_role: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Optional bounded Groq structured fallback when static keyword rules miss natural phrasing.
+    Never grants extra permissions; any returned tool/route is still checked by validate_tool_permission().
+    """
+    api_key = getattr(settings, "GROQ_API_KEY", None)
+    if not api_key or os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+
+    role_l = str(user_role or "citizen").lower().strip()
+    profile = resolve_profile_for_role(role_l)
+    permitted_tools = [
+        f"{spec.name}: {spec.description}"
+        for spec in VOICE_TOOL_CATALOG.values()
+        if role_l in spec.allowed_roles and spec.name in profile.approved_tools
+    ]
+    current_route = str((context or {}).get("current_route") or "")[:120]
+    ctx_case = str((context or {}).get("case_number") or "")[:48]
+
+    sys_prompt = (
+        "You are DR-VIS Intent Router for Digital Rakshak cyber defense platform.\n"
+        f"Caller role: {role_l} ({profile.profile_id}). Current page: {current_route or 'unknown'}. Current case: {ctx_case or 'none'}.\n"
+        f"Language preference: {language} (respond concisely in this language: en, hi, or hi-Latn).\n"
+        "Allowed tools ONLY:\n- " + "\n- ".join(permitted_tools) + "\n\n"
+        "Respond strictly with JSON object:\n"
+        '{"tool_name": "<exact allowed tool name or null>", "route": "<optional internal /path if navigating>", "case_number": "<optional case ref>", "reply": "<concise 1-2 sentence helpful answer if tool_name is null>"}\n'
+        "Never invent tools not in the list and never leak PII."
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "model": "qwen/qwen3.8-27b",
+                    "messages": [
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": str(text or "")[:800]},
+                    ],
+                    "temperature": 0.1,
+                    "max_tokens": 220,
+                },
+            )
+            if resp.status_code != 200:
+                return None
+            content = resp.json().get("choices", [{}])[0].get("message", {}).get("content", "")
+            parsed = _strip_thinking_and_extract_json(content)
+            if not parsed:
+                return None
+
+            tool_name = parsed.get("tool_name")
+            if isinstance(tool_name, str) and tool_name in VOICE_TOOL_CATALOG:
+                args: Dict[str, Any] = {}
+                if parsed.get("route") and tool_name == "navigate_platform":
+                    args["route"] = str(parsed["route"])
+                if parsed.get("case_number"):
+                    args["case_number"] = str(parsed["case_number"]).upper()
+                elif ctx_case:
+                    args["case_number"] = ctx_case
+                return {
+                    "intent_name": f"AI_{tool_name.upper()}",
+                    "confidence": 0.82,
+                    "tool_name": tool_name,
+                    "arguments": args,
+                }
+
+            reply = str(parsed.get("reply") or "").strip()
+            if reply:
+                return {
+                    "intent_name": "CONVERSATIONAL_GUIDANCE",
+                    "confidence": 0.80,
+                    "tool_name": "explain_cyber_fraud",
+                    "arguments": {"custom_reply": reply[:600], "current_route": current_route},
+                }
+            return None
+    except Exception:
+        return None

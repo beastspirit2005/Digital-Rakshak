@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +35,7 @@ class CreateVoiceSessionRequest(BaseModel):
 
 class VoiceTurnRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
+    context: Optional[Dict[str, Any]] = None
 
 
 class RequestVoiceActionBody(BaseModel):
@@ -202,6 +203,7 @@ async def submit_voice_turn(
             user=current_user,
             utterance_text=payload.text,
             input_mode="TEXT",
+            turn_context=payload.context,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
@@ -213,6 +215,8 @@ async def submit_voice_turn(
 async def submit_voice_audio_turn(
     session_id: uuid.UUID,
     file: UploadFile = File(...),
+    current_route: Optional[str] = Form(default=None),
+    case_number: Optional[str] = Form(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
@@ -231,6 +235,12 @@ async def submit_voice_audio_turn(
             user=current_user,
             utterance_text=stt["sanitized_transcript"],
             input_mode="AUDIO",
+            turn_context={
+                "current_route": current_route,
+                "case_number": case_number,
+            }
+            if (current_route or case_number)
+            else None,
         )
         turn_res["stt_source"] = stt.get("stt_source")
         return turn_res

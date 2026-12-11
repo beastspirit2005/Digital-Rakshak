@@ -51,6 +51,15 @@ async def execute_role_tool(
 
     # ── Shared & Citizen Tools ────────────────────────────────────────────────
     if tool_name == "explain_cyber_fraud":
+        if arguments.get("custom_reply"):
+            return (
+                str(arguments["custom_reply"])[:600],
+                {"context_route": str(arguments.get("current_route") or "")[:120], "helpline": "1930"},
+                None,
+                None,
+                None,
+                "EXECUTED",
+            )
         cat = str(arguments.get("scam_category") or "GENERAL_CYBER_FRAUD")
         msg_key = "guide_upi" if "UPI" in cat else "guide_general"
         return localized_fn(language, msg_key), {"scam_category": cat, "helpline": "1930"}, None, None, None, "EXECUTED"

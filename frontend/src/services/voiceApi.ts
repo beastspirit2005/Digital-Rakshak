@@ -1,13 +1,20 @@
 import axios from "axios";
 import { api } from "@/lib/api";
 import type {
+  VoiceAuditEventSummary,
   VoiceProfileInfo,
+  VoiceSessionDetailResponse,
   VoiceSessionResponse,
   VoiceTurnResponse,
 } from "@/types/voice";
 
 function authHeaders(token?: string | null): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export interface VoiceTurnContext {
+  current_route?: string;
+  case_number?: string;
 }
 
 export const voiceApi = {
@@ -33,14 +40,38 @@ export const voiceApi = {
     return res.data;
   },
 
+  async listSessions(limit = 15, token?: string | null): Promise<VoiceSessionResponse[]> {
+    const res = await axios.get(api("/voice/sessions"), {
+      params: { limit },
+      headers: authHeaders(token),
+    });
+    return res.data;
+  },
+
+  async getSessionDetail(sessionId: string, token?: string | null): Promise<VoiceSessionDetailResponse> {
+    const res = await axios.get(api(`/voice/sessions/${sessionId}`), {
+      headers: authHeaders(token),
+    });
+    return res.data;
+  },
+
+  async listAuditEvents(limit = 30, token?: string | null): Promise<VoiceAuditEventSummary[]> {
+    const res = await axios.get(api("/voice/audit"), {
+      params: { limit },
+      headers: authHeaders(token),
+    });
+    return res.data;
+  },
+
   async submitTurn(
     sessionId: string,
     text: string,
-    token?: string | null
+    token?: string | null,
+    context?: VoiceTurnContext
   ): Promise<VoiceTurnResponse> {
     const res = await axios.post(
       api(`/voice/sessions/${sessionId}/turns`),
-      { text },
+      { text, ...(context ? { context } : {}) },
       { headers: authHeaders(token) }
     );
     return res.data;
@@ -50,10 +81,13 @@ export const voiceApi = {
     sessionId: string,
     audioBlob: Blob,
     filename = "voice.webm",
-    token?: string | null
+    token?: string | null,
+    context?: VoiceTurnContext
   ): Promise<VoiceTurnResponse> {
     const formData = new FormData();
     formData.append("file", audioBlob, filename);
+    if (context?.current_route) formData.append("current_route", context.current_route);
+    if (context?.case_number) formData.append("case_number", context.case_number);
     const res = await axios.post(api(`/voice/sessions/${sessionId}/turns/audio`), formData, {
       headers: { ...authHeaders(token), "Content-Type": "multipart/form-data" },
     });

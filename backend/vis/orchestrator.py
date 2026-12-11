@@ -28,6 +28,7 @@ from domain.models.voice import (
 )
 from vis.intent_and_tools import (
     VOICE_TOOL_CATALOG,
+    classify_intent_llm_fallback,
     recognize_intent,
     validate_tool_permission,
 )
@@ -151,6 +152,7 @@ class VoiceIntelligenceService:
         input_mode: str = "TEXT",
         override_tool: Optional[str] = None,
         override_args: Optional[Dict[str, Any]] = None,
+        turn_context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         t0 = time.monotonic()
         if str(session.user_id) != str(user.id):
@@ -215,6 +217,7 @@ class VoiceIntelligenceService:
                 "turn_number": turn_count,
                 "assistant_profile": profile.profile_id,
                 "detected_language": detected_lang,
+                "user_transcript": masked_input,
                 "intent_name": turn.intent_name,
                 "prompt_injection_flagged": True,
                 "response_text": refusal,
@@ -223,13 +226,23 @@ class VoiceIntelligenceService:
             }
 
         # 2. Intent Recognition / Explicit Tool Selection
+        safe_ctx_input = sanitize_dict_for_audit(turn_context or {})
         if override_tool:
             tool_name = override_tool
             args = dict(override_args or {})
             intent_name = f"EXPLICIT_{tool_name.upper()}"
             intent_conf = 1.0
         else:
-            rec = recognize_intent(sanitized, detected_lang, role_snapshot)
+            rec = recognize_intent(sanitized, detected_lang, role_snapshot, context=safe_ctx_input)
+            if rec.get("fallback_match"):
+                ai_rec = await classify_intent_llm_fallback(
+                    text=sanitized,
+                    language=detected_lang,
+                    user_role=role_snapshot,
+                    context=safe_ctx_input,
+                )
+                if ai_rec:
+                    rec = ai_rec
             tool_name = rec["tool_name"]
             args = rec["arguments"]
             intent_name = rec["intent_name"]
@@ -374,6 +387,7 @@ class VoiceIntelligenceService:
             "turn_number": turn_count,
             "assistant_profile": profile.profile_id,
             "detected_language": detected_lang,
+            "user_transcript": masked_input,
             "intent_name": intent_name,
             "prompt_injection_flagged": False,
             "response_text": safe_response,

@@ -52,6 +52,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { useSessionTimeout } from "@/hooks/use-session-timeout";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { PageQuickGuide } from "@/components/ui/page-quick-guide";
+import { useVoiceStore } from "@/lib/voice-store";
 
 export interface NavItem {
   name: string;
@@ -522,6 +523,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const st = useVoiceStore.getState();
+                      st.setActiveTab("drvis");
+                      st.setDrawerOpen(true);
+                    }}
+                    title="Open DR-VIS Voice Assistant (Ctrl+J)"
+                    aria-label="Open Voice Assistant"
+                    className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-control border border-line bg-surface-2 hover:bg-surface-3 text-xs font-semibold text-ink transition-colors cursor-pointer"
+                  >
+                    <Mic className="w-4 h-4 text-accent" />
+                    <span className="hidden sm:inline">Voice</span>
+                  </button>
                   <ThemeToggle />
                   <NotificationBell />
                   <Link
