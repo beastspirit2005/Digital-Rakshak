@@ -82,6 +82,12 @@ export default function GuardianCommandCenterPage() {
             <RotateCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </Button>
+          <Link href="/admin/guardian/swarms">
+            <Button variant="secondary" size="sm" className="flex items-center gap-1.5">
+              <Layers className="h-4 w-4" />
+              <span>Swarm Supervision</span>
+            </Button>
+          </Link>
           <Link href="/admin/guardian/engines">
             <Button variant="primary" size="sm" className="flex items-center gap-1.5">
               <Sliders className="h-4 w-4" />

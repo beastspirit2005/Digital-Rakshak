@@ -161,6 +161,12 @@ if (token) fetchData();
 
         <div className="flex items-center gap-3">
           <Link
+            href="/workbench/orchestrator"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-control text-xs font-medium bg-accent text-accent-ink hover:bg-accent-hover shadow-xs transition-colors"
+          >
+            <Cpu className="w-4 h-4" /> DR-IO Orchestrator
+          </Link>
+          <Link
             href="/workbench/map"
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-control text-xs font-medium bg-surface hover:bg-surface-2 text-ink shadow-xs border border-line transition-colors"
           >

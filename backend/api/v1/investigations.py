@@ -16,10 +16,10 @@ Enforces strict role authorization + object-level `can_user_access_case`
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_current_user, get_db, require_official_role
@@ -94,6 +94,53 @@ async def _load_authorized_plan_and_case(
         )
 
     return plan, case
+
+
+@investigations_router.get("")
+@investigations_router.get("/")
+async def list_investigation_plans(
+    case_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_official_role),
+) -> Dict[str, Any]:
+    """List DR-IO investigation plans scoped cleanly to authorized cases."""
+    stmt = select(InvestigationPlan).order_by(desc(InvestigationPlan.created_at)).limit(limit)
+    if case_id:
+        stmt = stmt.where(InvestigationPlan.case_id == _parse_uuid(case_id, "case_id"))
+
+    plans = (await db.execute(stmt)).scalars().all()
+    if not plans:
+        return {"total": 0, "investigations": []}
+
+    case_ids = list({p.case_id for p in plans if p.case_id})
+    cases = (
+        await db.execute(select(Case).where(Case.id.in_(case_ids)))
+    ).scalars().all()
+    case_by_id = {c.id: c for c in cases}
+
+    items: List[Dict[str, Any]] = []
+    for p in plans:
+        linked_case = case_by_id.get(p.case_id)
+        if linked_case is None:
+            continue
+        allowed, _ = can_user_access_case(linked_case, current_user)
+        if not allowed:
+            continue
+        items.append({
+            "plan_id": str(p.id),
+            "case_id": str(p.case_id),
+            "case_number": linked_case.case_number,
+            "correlation_id": p.correlation_id,
+            "fraud_category": p.fraud_category,
+            "policy_validation_status": p.policy_validation_status,
+            "status": p.status,
+            "selected_agents": p.selected_agents or [],
+            "objectives": p.objectives or [],
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        })
+
+    return {"total": len(items), "investigations": items}
 
 
 @investigations_router.post("", status_code=status.HTTP_201_CREATED)

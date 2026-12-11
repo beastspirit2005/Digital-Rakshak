@@ -225,6 +225,13 @@ _NAVIGATION_SYNONYMS: Dict[str, str] = {
     "help": "/help",
     "account": "/account",
     "copilot": "/copilot",
+    "voice": "/voice",
+    "voice assistant": "/voice",
+    "orchestrator": "/workbench/orchestrator",
+    "swarms": "/admin/swarms",
+    "guardian swarms": "/admin/guardian/swarms",
+    "deception": "/admin/deception",
+    "evolution": "/admin/evolution",
     "citizen": "/citizen",
 }
 

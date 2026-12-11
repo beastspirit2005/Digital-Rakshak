@@ -2,6 +2,7 @@
 
 import { api } from "@/lib/api";
 import { useState, useRef, useEffect } from "react";
+import Link from "next/link";
 import { Mic, Square, Bot, Send, MapPin, Loader2 } from "lucide-react";
 
 import axios from "axios";
@@ -186,6 +187,14 @@ toast("success", "Case submitted to the national database.");
         <PageHeader
           title="AI co-pilot"
           sub="Dictate a case or interview the victim — the co-pilot transcribes, analyzes, and drafts the report."
+          actions={
+            <Link href="/voice">
+              <Button variant="secondary" size="sm">
+                <Mic className="w-4 h-4 mr-1.5" />
+                Open DR-VIS Voice Assistant
+              </Button>
+            </Link>
+          }
         />
       </Rise>
 

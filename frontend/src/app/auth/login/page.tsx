@@ -27,10 +27,17 @@ import { api, formatApiError } from "@/lib/api";
 
     if (
       path.startsWith("/workbench") ||
-      path.startsWith("/copilot") ||
       path.startsWith("/police")
     ) {
       return ["admin", "police", "cyber_cell"].includes(role);
+    }
+
+    if (path.startsWith("/copilot")) {
+      return ["admin", "police", "cyber_cell", "citizen"].includes(role);
+    }
+
+    if (path.startsWith("/voice")) {
+      return true;
     }
 
     if (path.startsWith("/banker")) {

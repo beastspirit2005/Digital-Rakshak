@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useAuthStore } from "@/lib/auth-store";
 import { api } from "@/lib/api";
 import axios from "axios";
-import { Send, Bot, Trash2, X, Sparkles, Headphones, Loader2 } from "lucide-react";
+import { Send, Bot, Trash2, X, Sparkles, Headphones, Loader2, Mic } from "lucide-react";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -201,6 +201,15 @@ export function GlobalChatWidget() {
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Link
+                    href="/voice"
+                    onClick={() => setIsOpen(false)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-pill bg-accent/15 text-accent-text hover:bg-accent/25 text-[11px] font-semibold transition-colors mr-1"
+                    title="Open full DR-VIS Multilingual Voice Assistant"
+                  >
+                    <Mic className="w-3 h-3" />
+                    <span>Voice UI</span>
+                  </Link>
                   <button
                     onClick={handleClearChat}
                     className="p-1.5 rounded-pill text-ink-3 hover:text-danger hover:bg-surface transition-colors"

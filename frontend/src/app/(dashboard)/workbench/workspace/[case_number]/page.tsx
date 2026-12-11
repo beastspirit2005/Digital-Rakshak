@@ -286,7 +286,13 @@ export default function InvestigatorWorkspacePage() {
         </div>
 
         {/* Quick Actions Bar */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => router.push(`/workbench/orchestrator?caseId=${caseData.id}`)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg transition-all"
+          >
+            <Cpu className="w-4 h-4" /> Run DR-IO Orchestrator
+          </button>
           <button
             onClick={() => handleInvestigatorAction("approve")}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg transition-all"

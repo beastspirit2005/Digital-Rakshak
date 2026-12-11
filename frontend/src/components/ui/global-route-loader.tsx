@@ -28,6 +28,24 @@ function isPublicDarkPath(pathname: string): boolean {
 }
 
 function getStatusForPath(pathname: string): { label: string; subtitle: string } {
+  if (pathname.startsWith("/admin/guardian/swarms") || pathname.startsWith("/admin/swarms")) {
+    return {
+      label: "Synchronising Multi-Swarm Registry",
+      subtitle: "GUARDIAN • SPECIALIST SWARMS",
+    };
+  }
+  if (pathname.startsWith("/admin/deception")) {
+    return {
+      label: "Loading Defensive Deception Console",
+      subtitle: "DR-DAE • ISOLATED TELEMETRY",
+    };
+  }
+  if (pathname.startsWith("/admin/evolution")) {
+    return {
+      label: "Loading Agent Evolution Framework",
+      subtitle: "RELEASE GOVERNANCE • SHADOW & CANARY",
+    };
+  }
   if (pathname.startsWith("/admin/guardian")) {
     return {
       label: "Synchronising Guardian Control Plane",
@@ -38,6 +56,12 @@ function getStatusForPath(pathname: string): { label: string; subtitle: string }
     return {
       label: "Loading Command Governance Console",
       subtitle: "NATIONAL CYBER DEFENSE GRID",
+    };
+  }
+  if (pathname.startsWith("/workbench/orchestrator")) {
+    return {
+      label: "Initializing DR-IO Investigative Orchestrator",
+      subtitle: "DYNAMIC AGENT SELECTION • POLICY ENGINE",
     };
   }
   if (pathname.startsWith("/workbench") || pathname.startsWith("/police")) {
@@ -52,7 +76,7 @@ function getStatusForPath(pathname: string): { label: string; subtitle: string }
       subtitle: "FINANCIAL FRAUD ESCALATION",
     };
   }
-  if (pathname.startsWith("/copilot")) {
+  if (pathname.startsWith("/copilot") || pathname.startsWith("/voice")) {
     return {
       label: "Connecting Voice & Co-Pilot Intelligence",
       subtitle: "DR-VIS ROLE ASSISTANT",

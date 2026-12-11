@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Globe, Lock, Navigation, Send, ShieldCheck, Volume2, VolumeX, XCircle } from "lucide-react";
+import { CheckCircle2, Globe, Lock, Mic, Navigation, Send, ShieldCheck, Square, Volume2, VolumeX, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,18 +48,28 @@ export function VoiceAssistantPanel() {
   const [language, setLanguage] = useState<"en" | "hi" | "hi-Latn">("en");
   const [inputText, setInputText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [speakResponses, setSpeakResponses] = useState(false);
   const [turns, setTurns] = useState<VoiceTurnResponse[]>([]);
   const [pendingAction, setPendingAction] = useState<VoiceActionSummary | null>(null);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         const p = await voiceApi.getProfile(token);
-        if (active) setProfile(p);
-      } catch {
-        // Rendered inside authenticated dashboard; gracefully stay idle if offline
+        if (active) {
+          setProfile(p);
+          setProfileError(null);
+        }
+      } catch (err) {
+        if (active) {
+          setProfileError(formatApiError(err, "Unable to load DR-VIS voice profile. Check session authentication."));
+        }
       }
     })();
     return () => {
@@ -86,6 +96,22 @@ export function VoiceAssistantPanel() {
     }
   };
 
+  const applyTurnResponse = (res: VoiceTurnResponse) => {
+    setTurns((prev) => [...prev, res]);
+    if (res.action?.requires_confirmation && res.action.status === "PENDING_CONFIRMATION") {
+      setPendingAction(res.action);
+    } else {
+      setPendingAction(null);
+    }
+
+    if (res.action?.status === "EXECUTED" && res.action.navigation_route && profile?.allowed_routes.includes(res.action.navigation_route)) {
+      toast("success", `Permitted route ready: ${res.action.navigation_route}`);
+    }
+    if (res.tts?.text_for_speech) {
+      speakMasked(res.tts.text_for_speech, res.tts.bcp47_locale || "en-IN");
+    }
+  };
+
   const handleSend = async (promptOverride?: string) => {
     const query = (promptOverride ?? inputText).trim();
     if (!query || busy) return;
@@ -93,25 +119,58 @@ export function VoiceAssistantPanel() {
     try {
       const sess = await ensureSession();
       const res = await voiceApi.submitTurn(sess.id, query, token);
-      setTurns((prev) => [...prev, res]);
       if (!promptOverride) setInputText("");
-
-      if (res.action?.requires_confirmation && res.action.status === "PENDING_CONFIRMATION") {
-        setPendingAction(res.action);
-      } else {
-        setPendingAction(null);
-      }
-
-      if (res.action?.status === "EXECUTED" && res.action.navigation_route && profile?.allowed_routes.includes(res.action.navigation_route)) {
-        toast("success", `Permitted route ready: ${res.action.navigation_route}`);
-      }
-      if (res.tts?.text_for_speech) {
-        speakMasked(res.tts.text_for_speech, res.tts.bcp47_locale || "en-IN");
-      }
+      applyTurnResponse(res);
     } catch (err) {
       toast("danger", formatApiError(err, "Voice assistant request could not be completed."));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const startMicRecording = async () => {
+    if (busy || isRecording) return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast("danger", "Browser audio recording is unavailable here. Type your message below.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        stream.getTracks().forEach((track) => track.stop());
+        if (!blob.size) return;
+        setBusy(true);
+        try {
+          const sess = await ensureSession();
+          const res = await voiceApi.submitAudioTurn(sess.id, blob, "voice.webm", token);
+          applyTurnResponse(res);
+        } catch (err) {
+          toast("danger", formatApiError(err, "Voice transcription could not be processed."));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      recorder.start();
+      setIsRecording(true);
+    } catch {
+      toast("danger", "Microphone permission is required for voice capture.");
+    }
+  };
+
+  const stopMicRecording = () => {
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
     }
   };
 
@@ -155,6 +214,26 @@ export function VoiceAssistantPanel() {
       />
 
       <div className="px-6 pb-6 space-y-4">
+        {profileError && (
+          <Inset className="p-3 border border-danger/40 bg-danger/10 text-xs text-danger">
+            {profileError}
+          </Inset>
+        )}
+
+        {profile?.permitted_tools && profile.permitted_tools.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+            <span className="font-semibold text-ink-2 mr-1">Permitted tools:</span>
+            {profile.permitted_tools.map((tool) => (
+              <span
+                key={tool.name}
+                title={tool.description}
+                className="px-2 py-0.5 rounded-pill border border-line bg-surface-2 font-mono text-[10px] text-ink-2"
+              >
+                {tool.name}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-1.5">
             {prompts.map((p) => (
@@ -240,6 +319,17 @@ export function VoiceAssistantPanel() {
         )}
 
         <div className="flex gap-2">
+          <Button
+            type="button"
+            variant={isRecording ? "danger" : "secondary"}
+            disabled={busy}
+            onClick={isRecording ? stopMicRecording : startMicRecording}
+            title={isRecording ? "Stop microphone and send voice turn" : "Speak via microphone"}
+            aria-label={isRecording ? "Stop recording voice turn" : "Record voice turn"}
+          >
+            {isRecording ? <Square className="w-4 h-4 mr-1" /> : <Mic className="w-4 h-4 mr-1" />}
+            {isRecording ? "Stop" : "Speak"}
+          </Button>
           <input
             type="text"
             value={inputText}

@@ -13,6 +13,7 @@ import {
   GuardianEngineInfo,
   GuardianSettings,
 } from "@/types/guardian";
+import type { GuardianSwarmSummary } from "@/types/platform";
 
 export const guardianApi = {
   // Platform Pulse
@@ -102,6 +103,41 @@ export const guardianApi = {
   // Settings
   async getSettings(): Promise<GuardianSettings> {
     const res = await axios.get(api("/guardian/settings"));
+    return res.data;
+  },
+
+  // Phase 6 — Guardian Multi-Swarm Supervision
+  async getSupervisedSwarms(): Promise<{ guardian_reachable?: boolean; guardian_certified?: boolean; swarms: GuardianSwarmSummary[] }> {
+    const res = await axios.get(api("/guardian/swarms"));
+    return res.data;
+  },
+
+  async getSupervisedSwarmHealth(swarmKey: string): Promise<Record<string, unknown>> {
+    const res = await axios.get(api(`/guardian/swarms/${swarmKey}/health`));
+    return res.data;
+  },
+
+  async triggerSwarmFailover(
+    swarmKey: string,
+    payload: { reason: string; target_standby_version?: string }
+  ): Promise<Record<string, unknown>> {
+    const res = await axios.post(api(`/guardian/swarms/${swarmKey}/failover`), payload);
+    return res.data;
+  },
+
+  async isolateSupervisedSwarm(
+    swarmKey: string,
+    payload: { execution_mode: "ACTIVE" | "STANDBY" | "ISOLATED"; reason: string }
+  ): Promise<Record<string, unknown>> {
+    const res = await axios.post(api(`/guardian/swarms/${swarmKey}/isolate`), payload);
+    return res.data;
+  },
+
+  async rollbackSupervisedSwarm(
+    swarmKey: string,
+    payload: { target_version?: string; reason: string }
+  ): Promise<Record<string, unknown>> {
+    const res = await axios.post(api(`/guardian/swarms/${swarmKey}/rollback`), payload);
     return res.data;
   },
 };

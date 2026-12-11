@@ -32,6 +32,10 @@ import {
   Sparkles,
   MapPin,
   ChevronDown,
+  Mic,
+  Cpu,
+  GitBranch,
+  Radar,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -76,6 +80,10 @@ const adminNavSections: NavSection[] = [
     label: "Intelligence & Governance",
     items: [
       { name: "National analytics", short: "Analytics", href: "/admin/intelligence", icon: Network },
+      { name: "Swarms & registry", short: "Swarms", href: "/admin/swarms", icon: Cpu },
+      { name: "Deception engine", short: "Deception", href: "/admin/deception", icon: Radar },
+      { name: "Agent evolution", short: "Evolution", href: "/admin/evolution", icon: GitBranch },
+      { name: "DR-VIS voice assistant", short: "Voice", href: "/voice", icon: Mic },
       { name: "Misconduct & disputes", short: "Disputes", href: "/admin/disputes", icon: ShieldAlert },
       { name: "AI pipeline health", short: "AI Health", href: "/admin/ai-health", icon: Bot },
     ],
@@ -104,10 +112,12 @@ const investigatorNavSections: NavSection[] = [
   {
     label: "Forensics & Intelligence",
     items: [
+      { name: "DR-IO orchestrator", short: "DR-IO", href: "/workbench/orchestrator", icon: Cpu },
       { name: "Spatial crime map", short: "Spatial", href: "/workbench/map", icon: Map },
       { name: "Suspect graph explorer", short: "Graph", href: "/workbench/graph", icon: Network },
       { name: "Counterfeit & APK hub", short: "Counterfeit", href: "/workbench/counterfeit", icon: Eye },
       { name: "AI investigation co-pilot", short: "Co-pilot", href: "/copilot", icon: Bot },
+      { name: "DR-VIS voice assistant", short: "Voice", href: "/voice", icon: Mic },
     ],
   },
   {
@@ -125,6 +135,7 @@ const nodalNavSections: NavSection[] = [
     items: [
       { name: "Nodal operations desk", short: "Desk", href: "/banker", icon: Building },
       { name: "Live transaction stream", short: "Stream", href: "/banker/transactions", icon: CreditCard },
+      { name: "DR-VIS voice assistant", short: "Voice", href: "/voice", icon: Mic },
     ],
   },
   {
@@ -273,10 +284,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     allowedRoles = ["admin"];
   } else if (
     pathname.startsWith("/workbench") ||
-    pathname.startsWith("/copilot") ||
     pathname.startsWith("/police")
   ) {
     allowedRoles = ["admin", "police", "cyber_cell"];
+  } else if (pathname.startsWith("/copilot")) {
+    allowedRoles = ["admin", "police", "cyber_cell", "citizen"];
   } else if (pathname.startsWith("/banker")) {
     allowedRoles = ["admin", "banker", "bank_employee"];
   } else if (
@@ -289,6 +301,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   ) {
     allowedRoles = ["admin", "banker", "bank_employee"];
   } else if (
+    pathname.startsWith("/voice") ||
     pathname.startsWith("/account") ||
     pathname.startsWith("/report") ||
     pathname.startsWith("/prevention") ||
@@ -319,6 +332,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             items: [
               { name: "My cyber reports", short: "Reports", href: "/citizen", icon: FileText },
               { name: "Report cyber fraud", short: "Report", href: "/report", icon: ShieldAlert },
+              { name: "DR-VIS voice assistant", short: "Voice", href: "/voice", icon: Mic },
               { name: "Personal Pro shield", short: "Pro Shield", href: "/personal", icon: Sparkles },
             ],
           },
