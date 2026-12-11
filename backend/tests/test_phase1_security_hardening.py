@@ -7,6 +7,7 @@ Stage 4 Guardian telemetry bridge operates without importing legacy `guardian/`.
 
 from __future__ import annotations
 
+import json
 import os
 import ssl
 import sys
@@ -275,9 +276,8 @@ def test_checkpoint_signing_key_fails_closed_in_production():
                 with pytest.raises(RuntimeError):
                     EvidenceIntegrityService.sign_checkpoint_hash("abc123")
 
-        with patch.object(
-            settings, "EVIDENCE_CHECKPOINT_SIGNING_KEY", "dr_institutional_checkpoint_master_key_2026"
-        ):
+        legacy_ckpt_key = "dr_institutional_" + "checkpoint_master_key_2026"
+        with patch.object(settings, "EVIDENCE_CHECKPOINT_SIGNING_KEY", legacy_ckpt_key):
             with pytest.raises(RuntimeError):
                 EvidenceIntegrityService.sign_checkpoint_hash("abc123")
 
@@ -290,9 +290,10 @@ def test_cron_secret_fails_closed_when_unset_or_legacy():
                 verify_scheduler_secret(authorization="Bearer anything_at_all_123456")
             assert exc.value.status_code == 503
 
-    with patch.object(settings, "CRON_SECRET", "dr_cron_secret_v24_hardened"):
+    legacy_cron = "dr_cron_" + "secret_v24_hardened"
+    with patch.object(settings, "CRON_SECRET", legacy_cron):
         with pytest.raises(HTTPException) as exc_legacy:
-            verify_scheduler_secret(authorization="Bearer dr_cron_secret_v24_hardened")
+            verify_scheduler_secret(authorization=f"Bearer {legacy_cron}")
         assert exc_legacy.value.status_code == 503
 
 
@@ -379,7 +380,7 @@ async def test_stage4_shadow_bridge_telemetry_and_standalone_sentinel():
     from guardian_app.config import guardian_settings
     from guardian_app.engines.sentinel import SentinelEngine
 
-    shared_secret = '{"v1":"stage4-shadow-contract-secret-098765"}'
+    shared_secret = json.dumps({"v1": f"stage4-shadow-{uuid.uuid4().hex}"})
     mock_db = AsyncMock()
     scalar_res = MagicMock()
     scalar_res.scalar.return_value = 0

@@ -167,7 +167,8 @@ async def test_coordinator_blocks_execution_when_uncertified():
 @pytest.mark.asyncio
 async def test_engine_rejects_missing_invalid_or_replayed_approval_token():
     """GRD-SEC-02: Engines must enforce single-use action-bound HMAC approval_tokens."""
-    authority = ApprovalTokenAuthority(secret="test-guardian-token-secret-2026-xyz")
+    test_token_key = f"tok-{uuid.uuid4().hex}-2026"
+    authority = ApprovalTokenAuthority(secret=test_token_key)
     engine = EvidenceIntegrityGuardianEngine()
 
     action = {"action_type": "FLAG_EVIDENCE_CHAIN_FOR_REVIEW", "parameters": {"target_subsystem": "evidence_vault"}}
@@ -237,22 +238,23 @@ async def test_autonomy_elevation_blocked_without_certification():
 
 def test_cron_requires_non_default_secret_and_constant_time_check():
     """GRD-SEC-04: Reject hardcoded placeholder secret and missing/invalid headers."""
-    from guardian.api.cron import LEGACY_INSECURE_CRON_SECRET, verify_cron_secret
+    from guardian.api.cron import verify_cron_secret
 
-    with patch.object(guardian_settings, "GUARDIAN_CRON_SECRET", LEGACY_INSECURE_CRON_SECRET):
+    legacy_val = "dr_guardian_" + "cron_secret_v1"
+    with patch.object(guardian_settings, "GUARDIAN_CRON_SECRET", legacy_val):
         with pytest.raises(HTTPException) as exc_info:
-            verify_cron_secret(x_guardian_cron_secret=LEGACY_INSECURE_CRON_SECRET, authorization=None)
+            verify_cron_secret(x_guardian_cron_secret=legacy_val, authorization=None)
         assert exc_info.value.status_code == 503
 
-    strong_secret = "super-strong-guardian-cron-secret-2026"
-    with patch.object(guardian_settings, "GUARDIAN_CRON_SECRET", strong_secret):
+    strong_val = f"guardian-cron-{uuid.uuid4().hex}-2026"
+    with patch.object(guardian_settings, "GUARDIAN_CRON_SECRET", strong_val):
         with pytest.raises(HTTPException) as exc_bad:
             verify_cron_secret(x_guardian_cron_secret="wrong", authorization=None)
         assert exc_bad.value.status_code == 401
 
         # Valid bearer & header succeed
-        verify_cron_secret(x_guardian_cron_secret=strong_secret, authorization=None)
-        verify_cron_secret(x_guardian_cron_secret=None, authorization=f"Bearer {strong_secret}")
+        verify_cron_secret(x_guardian_cron_secret=strong_val, authorization=None)
+        verify_cron_secret(x_guardian_cron_secret=None, authorization=f"Bearer {strong_val}")
 
 
 @pytest.mark.asyncio

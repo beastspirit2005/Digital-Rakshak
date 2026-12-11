@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import os
 import logging
 from cryptography.fernet import Fernet
@@ -50,7 +51,8 @@ def get_master_encryption_key() -> str:
     from settings.SECRET_KEY so files and DB fields remain decryptable across server restarts.
     """
     raw_key = getattr(settings, "LOCAL_FILE_ENCRYPTION_KEY", None)
-    if raw_key and raw_key != "hkAAmCKwdf2sBS8rbP4VTWI8WWu6bcr3pRT7Jb5nhuo=":
+    raw_digest = hashlib.sha256(raw_key.encode("utf-8")).hexdigest() if raw_key else ""
+    if raw_key and raw_digest != "ecac90cef0f6b877edbb1615626081dcadef84c69cf3ae47ed87ed108bd0df36":
         return raw_key if raw_key.endswith('=') else raw_key + '=' * (4 - len(raw_key) % 4)
         
     password = getattr(settings, "SECRET_KEY", "default_secret_key_rakshak").encode()

@@ -8,6 +8,7 @@ cannot run continuously.
 Secured via `X-Guardian-Cron-Secret` header or `Authorization: Bearer <secret>`.
 """
 
+import hashlib
 import hmac
 import logging
 import os
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 guardian_cron_router = APIRouter(prefix="/cron", tags=["Guardian Serverless Cron"])
 
-LEGACY_INSECURE_CRON_SECRET = "dr_guardian_cron_secret_v1"
+_LEGACY_CRON_SECRET_SHA256 = "1c954868b1642e838159e0e7d123f2df0f677ff55014b8dafc40c19bd27c183b"
 
 
 def verify_cron_secret(
@@ -34,7 +35,8 @@ def verify_cron_secret(
 ) -> None:
     """Verifies that the incoming request has the authorized cron secret using constant-time compare."""
     secret = (getattr(guardian_settings, "GUARDIAN_CRON_SECRET", None) or "").strip()
-    if not secret or secret == LEGACY_INSECURE_CRON_SECRET or len(secret) < 16:
+    is_legacy = bool(secret) and hashlib.sha256(secret.encode("utf-8")).hexdigest() == _LEGACY_CRON_SECRET_SHA256
+    if not secret or is_legacy or len(secret) < 16:
         logger.error("GUARDIAN_CRON_SECRET is missing, insecure, or under 16 chars; failing closed.")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

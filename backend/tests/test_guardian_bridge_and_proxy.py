@@ -55,12 +55,14 @@ def test_parse_service_secrets_supports_json_and_csv():
 @pytest.mark.asyncio
 async def test_hmac_verification_and_key_rotation():
     path = "/v1/internal/guardian/telemetry/platform"
-    secrets_json = '{"v1":"old-rotated-secret-1234","v2":"new-active-secret-5678"}'
+    v1_key = f"rot-v1-{uuid.uuid4().hex[:12]}"
+    v2_key = f"rot-v2-{uuid.uuid4().hex[:12]}"
+    secrets_json = json.dumps({"v1": v1_key, "v2": v2_key})
     headers = sign_guardian_request(
         method="GET",
         path=path,
         key_id="v2",
-        secret="new-active-secret-5678",
+        secret=v2_key,
     )
     req = _make_request("GET", path)
 
@@ -83,13 +85,14 @@ async def test_hmac_verification_and_key_rotation():
 @pytest.mark.asyncio
 async def test_hmac_rejects_expired_tampered_and_replayed_requests():
     path = "/v1/internal/guardian/telemetry/platform"
-    secrets_json = '{"v1":"active-test-secret-123456"}'
+    active_key = f"hmac-v1-{uuid.uuid4().hex}"
+    secrets_json = json.dumps({"v1": active_key})
     req = _make_request("GET", path)
 
     # 1. Expired timestamp
     old_ts = str(int(time.time()) - 180)
     expired_headers = sign_guardian_request(
-        method="GET", path=path, key_id="v1", secret="active-test-secret-123456", timestamp=old_ts
+        method="GET", path=path, key_id="v1", secret=active_key, timestamp=old_ts
     )
     with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", secrets_json):
         with pytest.raises(HTTPException) as exc_exp:
@@ -103,7 +106,7 @@ async def test_hmac_rejects_expired_tampered_and_replayed_requests():
         assert exc_exp.value.status_code == 401
 
     # 2. Tampered signature
-    valid_headers = sign_guardian_request(method="GET", path=path, key_id="v1", secret="active-test-secret-123456")
+    valid_headers = sign_guardian_request(method="GET", path=path, key_id="v1", secret=active_key)
     with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", secrets_json):
         with pytest.raises(HTTPException) as exc_sig:
             await verify_guardian_hmac_request(
@@ -135,8 +138,9 @@ async def test_hmac_rejects_expired_tampered_and_replayed_requests():
 async def test_hmac_fails_closed_when_redis_unavailable():
     """Mandatory: if Redis is down for nonce verification, reject rather than bypassing."""
     path = "/v1/internal/guardian/telemetry/platform"
-    secrets_json = '{"v1":"active-test-secret-123456"}'
-    headers = sign_guardian_request(method="GET", path=path, key_id="v1", secret="active-test-secret-123456")
+    active_key = f"hmac-v1-{uuid.uuid4().hex}"
+    secrets_json = json.dumps({"v1": active_key})
+    headers = sign_guardian_request(method="GET", path=path, key_id="v1", secret=active_key)
     req = _make_request("GET", path)
 
     with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", secrets_json):
@@ -215,7 +219,7 @@ async def test_bff_proxy_graceful_fallback_when_guardian_offline():
     admin = SimpleNamespace(id=uuid.uuid4(), role="admin", email="admin@digitalrakshak.in")
 
     with patch.object(settings, "GUARDIAN_SERVICE_URL", "http://127.0.0.1:8099"):
-        with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", '{"v1":"active-test-secret-123456"}'):
+        with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", json.dumps({"v1": f"offline-check-{uuid.uuid4().hex}"})):
             with patch.object(settings, "GUARDIAN_SERVICE_KEY_ID", "v1"):
                 with patch("httpx.AsyncClient.request", side_effect=httpx.ConnectError("connection refused")):
                     pulse = await proxy_pulse(admin=admin)
@@ -255,7 +259,7 @@ async def test_cross_repo_hmac_contract_between_bff_and_standalone_guardian():
     from api.v1.guardian_proxy import _reset_proxy_circuit, proxy_get_settings, proxy_update_autonomy
 
     _reset_proxy_circuit()
-    shared_secrets = '{"v1":"cross-repo-shared-secret-2026-xyz"}'
+    shared_secrets = json.dumps({"v1": f"cross-repo-{uuid.uuid4().hex}"})
     admin = SimpleNamespace(id=uuid.uuid4(), role="admin", email="admin@digitalrakshak.in")
 
     fake_redis = MagicMock()

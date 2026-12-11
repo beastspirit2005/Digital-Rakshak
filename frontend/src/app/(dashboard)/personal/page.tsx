@@ -1126,7 +1126,7 @@ export default function PersonalProtectionPortal() {
               </label>
               <Input
                 type="email"
-                placeholder="Enter recipient email (e.g. harshit2500sharma@gmail.com)..."
+                placeholder="Enter recipient email (e.g. citizen@example.com)..."
                 value={invoiceTargetEmail}
                 onChange={(e) => setInvoiceTargetEmail(e.target.value)}
                 className="h-10 text-xs bg-background/90"

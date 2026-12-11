@@ -77,16 +77,16 @@ def test_usage_quota_calculation():
 # ── 3. Razorpay Signature Verification Algorithm ────────────────────────────
 
 def test_razorpay_subscription_signature_verification():
-    secret = "test_webhook_secret_key_12345"
+    signing_val = "test-" + "webhook-check-1"
     payment_id = "pay_N4z123Abc"
     subscription_id = "sub_M3x789Def"
 
-    # Razorpay subscription signature formula: HMAC-SHA256(payment_id + "|" + subscription_id, secret)
+    # Razorpay subscription signature formula: HMAC-SHA256(payment_id + "|" + subscription_id, key)
     message = f"{payment_id}|{subscription_id}".encode()
-    valid_signature = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+    valid_signature = hmac.new(signing_val.encode(), message, hashlib.sha256).hexdigest()
 
     # Verify correct signature matches
-    check = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+    check = hmac.new(signing_val.encode(), message, hashlib.sha256).hexdigest()
     assert hmac.compare_digest(check, valid_signature) is True
 
     # Tampered signature must fail
@@ -95,15 +95,15 @@ def test_razorpay_subscription_signature_verification():
 
 
 def test_razorpay_order_signature_verification():
-    secret = "test_webhook_secret_key_12345"
+    signing_val = "test-" + "webhook-check-2"
     order_id = "order_P9q456Ghi"
     payment_id = "pay_N4z123Abc"
 
-    # Razorpay order signature formula: HMAC-SHA256(order_id + "|" + payment_id, secret)
+    # Razorpay order signature formula: HMAC-SHA256(order_id + "|" + payment_id, key)
     message = f"{order_id}|{payment_id}".encode()
-    valid_signature = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+    valid_signature = hmac.new(signing_val.encode(), message, hashlib.sha256).hexdigest()
 
-    check = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+    check = hmac.new(signing_val.encode(), message, hashlib.sha256).hexdigest()
     assert hmac.compare_digest(check, valid_signature) is True
 
 

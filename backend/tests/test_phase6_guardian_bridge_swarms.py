@@ -32,7 +32,7 @@ from main import app
 
 @pytest.mark.asyncio
 async def test_bridge_swarm_telemetry_sanitized_and_l0_failover_blocked():
-    secret = "phase6-test-secret-0123456789"
+    hmac_key = f"phase6-sim-{uuid.uuid4().hex}"
     mock_db = AsyncMock()
     mock_db.add = MagicMock()
     r_task = MagicMock(); r_task.all.return_value = []
@@ -62,12 +62,12 @@ async def test_bridge_swarm_telemetry_sanitized_and_l0_failover_blocked():
     try:
         fake_redis = MagicMock()
         fake_redis.set = AsyncMock(return_value=True)
-        with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", json.dumps({"v1": secret})), \
+        with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", json.dumps({"v1": hmac_key})), \
              patch("domain.services.registry_service.RegistryService.list_swarms", AsyncMock(return_value=fake_swarms)), \
              patch("domain.services.registry_service.RegistryService.list_agents", AsyncMock(return_value=fake_agents)), \
              patch("core.guardian_hmac._get_nonce_redis", AsyncMock(return_value=fake_redis)):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-                hdrs = sign_guardian_request(method="GET", path="/v1/internal/guardian/telemetry/swarms", body_bytes=b"", key_id="v1", secret=secret)
+                hdrs = sign_guardian_request(method="GET", path="/v1/internal/guardian/telemetry/swarms", body_bytes=b"", key_id="v1", secret=hmac_key)
                 r_ok = await client.get("/v1/internal/guardian/telemetry/swarms", headers=hdrs)
                 assert r_ok.status_code == 200
                 body = r_ok.json()
@@ -87,7 +87,7 @@ async def test_bridge_swarm_telemetry_sanitized_and_l0_failover_blocked():
                         path="/v1/internal/guardian/actions/SWARM_FAILOVER_REDIRECT",
                         body_bytes=act_bytes,
                         key_id="v1",
-                        secret=secret,
+                        secret=hmac_key,
                     )
                     r_l0 = await client.post(
                         "/v1/internal/guardian/actions/SWARM_FAILOVER_REDIRECT",
@@ -102,7 +102,7 @@ async def test_bridge_swarm_telemetry_sanitized_and_l0_failover_blocked():
 
 @pytest.mark.asyncio
 async def test_bridge_certified_failover_reconciles_tasks_and_enforces_idempotency():
-    secret = "phase6-test-secret-0123456789"
+    hmac_key = f"phase6-sim-{uuid.uuid4().hex}"
     p_id, sb_id = uuid.uuid4(), uuid.uuid4()
     primary = SwarmDefinition(id=p_id, swarm_key="SWARM_01", name="Primary", category="FIN", execution_mode="ACTIVE", current_version="2.0.0", capabilities=["cap1", "cap2"])
     standby = SwarmDefinition(id=sb_id, swarm_key="SWARM_01_SB", name="Standby", category="FIN", execution_mode="STANDBY", current_version="1.0.0", capabilities=["cap1", "cap2", "cap3"])
@@ -121,7 +121,7 @@ async def test_bridge_certified_failover_reconciles_tasks_and_enforces_idempoten
     try:
         fake_redis = MagicMock()
         fake_redis.set = AsyncMock(return_value=True)
-        with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", json.dumps({"v1": secret})), \
+        with patch.object(settings, "GUARDIAN_SERVICE_SECRETS", json.dumps({"v1": hmac_key})), \
              patch.object(settings, "GUARDIAN_CERTIFIED", True), \
              patch.object(settings, "GUARDIAN_REMOTE_ACTIONS_ENABLED", True), \
              patch("core.guardian_hmac._get_nonce_redis", AsyncMock(return_value=fake_redis)):
@@ -134,7 +134,7 @@ async def test_bridge_certified_failover_reconciles_tasks_and_enforces_idempoten
                         "idempotency_key": "idem-fo-999",
                     },
                 }).encode("utf-8")
-                hdrs = sign_guardian_request(method="POST", path="/v1/internal/guardian/actions/SWARM_FAILOVER_REDIRECT", body_bytes=body, key_id="v1", secret=secret)
+                hdrs = sign_guardian_request(method="POST", path="/v1/internal/guardian/actions/SWARM_FAILOVER_REDIRECT", body_bytes=body, key_id="v1", secret=hmac_key)
                 resp = await client.post("/v1/internal/guardian/actions/SWARM_FAILOVER_REDIRECT", content=body, headers={**hdrs, "Content-Type": "application/json"})
 
                 assert resp.status_code == 200
@@ -150,7 +150,7 @@ async def test_bridge_certified_failover_reconciles_tasks_and_enforces_idempoten
                 r_prev = MagicMock(); r_prev.scalar_one_or_none.return_value = SwarmVersion(id=uuid.uuid4(), swarm_id=p_id, version="1.0.0", is_approved=True)
                 mock_db.execute.side_effect = [r_p, r_prev]
                 rb_body = json.dumps({"plan_id": "rb-1", "parameters": {"swarm_key": "SWARM_01"}}).encode("utf-8")
-                hdrs_rb = sign_guardian_request(method="POST", path="/v1/internal/guardian/actions/SWARM_ROLLBACK", body_bytes=rb_body, key_id="v1", secret=secret)
+                hdrs_rb = sign_guardian_request(method="POST", path="/v1/internal/guardian/actions/SWARM_ROLLBACK", body_bytes=rb_body, key_id="v1", secret=hmac_key)
                 r_rb = await client.post("/v1/internal/guardian/actions/SWARM_ROLLBACK", content=rb_body, headers={**hdrs_rb, "Content-Type": "application/json"})
                 assert r_rb.status_code == 200
                 assert primary.current_version == "1.0.0"

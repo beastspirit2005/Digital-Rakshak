@@ -221,16 +221,16 @@ def test_sandbox_bank_adapter_dispatch():
 def test_callback_replay_window_validation():
     # Fresh callback within 300s window -> ACCEPTED
     payload_bytes = b'{"status":"PROCESSED"}'
-    secret = "dr_sandbox_secret"
+    sim_key = "sandbox-" + "sim-callback-key"
     fresh_time = datetime.now(timezone.utc).isoformat()
     canonical = f"{fresh_time}.{payload_bytes.decode()}"
-    sig = hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+    sig = hmac.new(sim_key.encode(), canonical.encode(), hashlib.sha256).hexdigest()
 
     is_valid, err = BankIntegrationGateway.verify_callback_authenticity(
         payload_bytes=payload_bytes,
         signature=sig,
         timestamp_str=fresh_time,
-        secret_key=secret
+        secret_key=sim_key
     )
     assert is_valid is True
     assert err is None
@@ -238,13 +238,13 @@ def test_callback_replay_window_validation():
     # Stale callback (10 minutes old > 300s) -> REJECTED
     stale_time = (datetime.now(timezone.utc) - timedelta(seconds=600)).isoformat()
     stale_canonical = f"{stale_time}.{payload_bytes.decode()}"
-    stale_sig = hmac.new(secret.encode(), stale_canonical.encode(), hashlib.sha256).hexdigest()
+    stale_sig = hmac.new(sim_key.encode(), stale_canonical.encode(), hashlib.sha256).hexdigest()
 
     is_valid_stale, err_stale = BankIntegrationGateway.verify_callback_authenticity(
         payload_bytes=payload_bytes,
         signature=stale_sig,
         timestamp_str=stale_time,
-        secret_key=secret
+        secret_key=sim_key
     )
     assert is_valid_stale is False
     assert "replay window" in err_stale

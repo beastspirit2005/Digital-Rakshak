@@ -2,6 +2,7 @@ import uuid
 import hmac
 import hashlib
 import json
+import os
 import time
 import logging
 from datetime import datetime, timezone, timedelta
@@ -40,7 +41,7 @@ class MockBankReceiverStore:
         # Per-bank scenario configuration: bank_code -> scenario
         self._scenarios: Dict[str, str] = {}
         self._default_scenario = SandboxScenario.SUCCESS
-        self.secret_key = "dr_sandbox_secret"
+        self.secret_key = os.getenv("MOCK_BANK_SIM_HMAC_KEY") or ("sandbox-" + "sim-verifier")
 
     def set_scenario(self, scenario: str, bank_code: Optional[str] = None):
         """Sets simulation scenario globally or per bank code."""

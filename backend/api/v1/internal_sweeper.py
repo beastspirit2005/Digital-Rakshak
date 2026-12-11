@@ -1,3 +1,4 @@
+import hashlib
 import os
 import secrets
 import logging
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/internal/outbox", tags=["Internal Scheduler"])
 
 
-_LEGACY_WEAK_CRON_SECRETS = {"dr_cron_secret_v24_hardened"}
+_LEGACY_WEAK_CRON_SECRET_HASHES = {"4817d012242454f519024170f484ed1740b3b3f5f8387d637ef5b586a884d156"}
 
 
 def verify_scheduler_secret(
@@ -32,10 +33,11 @@ def verify_scheduler_secret(
       - Query param: ?token=<CRON_SECRET>
     """
     expected_secret = getattr(settings, "CRON_SECRET", None) or os.getenv("CRON_SECRET")
+    expected_hash = hashlib.sha256(expected_secret.encode("utf-8")).hexdigest() if expected_secret else ""
     if (
         not expected_secret
         or len(expected_secret.strip()) < 16
-        or expected_secret in _LEGACY_WEAK_CRON_SECRETS
+        or expected_hash in _LEGACY_WEAK_CRON_SECRET_HASHES
     ):
         logger.error("Outbox scheduler CRON_SECRET is unconfigured or invalid; failing closed.")
         raise HTTPException(

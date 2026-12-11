@@ -11,26 +11,24 @@ async def seed_admin():
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     
     async with async_session() as session:
-        # Check if admin already exists
-        # To avoid importing select from sqlalchemy, just create directly if we catch integrity error or just use text query
-        
+        admin_email = os.environ.get("ADMIN_EMAIL", "admin@example.com").strip().lower()
         from sqlalchemy import text
-        result = await session.execute(text("SELECT id FROM users WHERE email = 'harshit2500sharma@gmail.com'"))
+        result = await session.execute(text("SELECT id FROM users WHERE email = :email"), {"email": admin_email})
         row = result.fetchone()
-        
+
         if not row:
             new_user = User(
-                email="harshit2500sharma@gmail.com",
-                full_name="Harshit Sharma (Admin)",
+                email=admin_email,
+                full_name="Platform Admin",
                 role="admin",
                 is_active=True,
-                is_approved=True
+                is_approved=True,
             )
             session.add(new_user)
             await session.commit()
-            print("Admin user seeded successfully. Email: harshit2500sharma@gmail.com")
+            print("Admin user seeded successfully.")
         else:
-            print("Admin user already exists. Email: harshit2500sharma@gmail.com")
+            print("Admin user already exists.")
             
 if __name__ == "__main__":
     asyncio.run(seed_admin())

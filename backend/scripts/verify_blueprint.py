@@ -56,7 +56,14 @@ print("="*60)
 
 token = None
 try:
-    r = requests.post(f"{BASE}/auth/login-password", json={"email": "harshit2500sharma@gmail.com", "password": "Admin@123"}, timeout=5)
+    r = requests.post(
+        f"{BASE}/auth/login-password",
+        json={
+            "email": os.environ.get("TEST_ADMIN_EMAIL", "admin@example.com"),
+            "password": os.environ.get("TEST_ADMIN_PASS", ""),
+        },
+        timeout=5,
+    )
     check("Admin login", r.status_code == 200, f"(status={r.status_code})")
     if r.status_code == 200:
         token = r.json()["access_token"]

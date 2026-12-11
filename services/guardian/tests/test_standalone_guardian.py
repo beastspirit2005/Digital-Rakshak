@@ -8,6 +8,7 @@ and all 10 engines.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import uuid
@@ -70,15 +71,15 @@ def test_l0_certification_lock_enforced():
 
 @pytest.mark.asyncio
 async def test_single_use_approval_token_and_replay_rejection():
-    auth = ApprovalTokenAuthority(secret="standalone-guardian-token-secret-2026")
+    sim_auth = ApprovalTokenAuthority(secret=f"standalone-tok-{uuid.uuid4().hex}")
     engine = EvidenceIntegrityGuardianEngine()
     action = {"action_type": "FLAG_EVIDENCE_CHAIN_FOR_REVIEW", "parameters": {"target_subsystem": "evidence_vault"}}
 
-    with patch("guardian_app.core.tokens.approval_token_authority", auth):
+    with patch("guardian_app.core.tokens.approval_token_authority", sim_auth):
         with pytest.raises(PermissionError):
             await engine.execute(action, "invalid.token")
 
-        tok = auth.issue(
+        tok = sim_auth.issue(
             plan_id="standalone-1",
             engine_name=engine.ENGINE_NAME,
             action_type="FLAG_EVIDENCE_CHAIN_FOR_REVIEW",
@@ -95,7 +96,7 @@ async def test_single_use_approval_token_and_replay_rejection():
 @pytest.mark.asyncio
 async def test_inbound_hmac_auth_and_fail_closed_redis():
     path = "/v1/guardian/pulse"
-    secrets_json = '{"v1":"standalone-hmac-secret-123456"}'
+    secrets_json = json.dumps({"v1": f"standalone-hmac-{uuid.uuid4().hex}"})
 
     async def _body():
         return b""

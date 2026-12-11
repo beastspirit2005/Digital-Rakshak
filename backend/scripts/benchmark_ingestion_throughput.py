@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from httpx import AsyncClient, ASGITransport
 from main import app
 
-API_KEY = "dr_test_demo_siem_forwarder"
+API_KEY = os.environ.get("TEST_SIEM_API_KEY", "bench-demo-siem-forwarder")
 BATCH_SIZE = 50           # events per request
 TOTAL_BATCHES = 20        # 20 batches x 50 = 1,000 events
 CONCURRENCY = 5           # 5 parallel ingestion workers

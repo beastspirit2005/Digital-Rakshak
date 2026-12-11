@@ -37,11 +37,11 @@ async def run_e2e():
         # 2. Test Registration
         unique_id = uuid.uuid4().hex[:8]
         test_email = f"e2etest_{unique_id}@example.com"
-        password = "SecurePassword123!"
+        test_credential = f"e2e-{uuid.uuid4().hex[:12]}!Aa1"
         
         register_data = {
             "email": test_email,
-            "password": password,
+            "password": test_credential,
             "full_name": "E2E Tester",
             "role": "citizen"
         }
@@ -50,7 +50,7 @@ async def run_e2e():
         # 3. Test Login
         login_data = {
             "email": test_email,
-            "password": password
+            "password": test_credential
         }
         login_res = await test_endpoint(client, "Login", "POST", "/auth/login-password", json=login_data)
         

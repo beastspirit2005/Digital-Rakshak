@@ -1,10 +1,14 @@
-import requests
 import json
+import os
+import requests
 
 base_url = "http://127.0.0.1:8000/v1"
 
 # Login as admin to get token
-acc = {"email": "harshit2500sharma@gmail.com", "password": "Admin@123"}
+acc = {
+    "email": os.environ.get("TEST_ADMIN_EMAIL", "admin@example.com"),
+    "password": os.environ.get("TEST_ADMIN_PASS", ""),
+}
 resp = requests.post(f"{base_url}/auth/login-password", json=acc)
 if resp.status_code != 200:
     print(f"Login failed: {resp.text}")

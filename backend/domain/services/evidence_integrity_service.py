@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000"
 CURRENT_CANONICAL_SCHEMA_VERSION = "DR-EVIDENCE-V2.3"
 DEFAULT_KEY_ID = "KEY-V1"
-_LEGACY_WEAK_CHECKPOINT_KEYS = {"dr_institutional_checkpoint_master_key_2026"}
+_LEGACY_WEAK_CHECKPOINT_KEY_HASHES = {"4bd89516d8af1712a802d99a3514a2a25aa0cacff4fd591dd8453668f8971958"}
 _EPHEMERAL_DEV_SIGNING_KEY: Optional[str] = None
 
 
@@ -236,10 +236,11 @@ class EvidenceIntegrityService:
         )
         is_prod = getattr(settings, "ENVIRONMENT", "development") == "production" or os.getenv("VERCEL") == "1"
 
+        cand_hash = hashlib.sha256(candidate.encode("utf-8")).hexdigest() if candidate else ""
         if is_prod:
             if (
                 not candidate
-                or candidate in _LEGACY_WEAK_CHECKPOINT_KEYS
+                or cand_hash in _LEGACY_WEAK_CHECKPOINT_KEY_HASHES
                 or len(candidate.strip()) < 32
             ):
                 raise RuntimeError(
@@ -247,7 +248,7 @@ class EvidenceIntegrityService:
                 )
             return candidate
 
-        if not candidate or candidate in _LEGACY_WEAK_CHECKPOINT_KEYS:
+        if not candidate or cand_hash in _LEGACY_WEAK_CHECKPOINT_KEY_HASHES:
             if _EPHEMERAL_DEV_SIGNING_KEY is None:
                 _EPHEMERAL_DEV_SIGNING_KEY = secrets.token_hex(32)
             return _EPHEMERAL_DEV_SIGNING_KEY

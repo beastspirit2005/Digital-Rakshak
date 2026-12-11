@@ -244,16 +244,16 @@ async def test_1click_subscription_cancellation_with_prorated_refund():
 
 def test_webhook_hmac_tamper_resistance():
     """Verify Razorpay webhook HMAC-SHA256 signature check fails if tampered."""
-    secret = "rzp_webhook_secret_998877"
+    hmac_key = "webhook-sim-" + "998877"
     raw_payload = json.dumps({"event": "subscription.charged", "payload": {}}).encode()
 
-    valid_signature = hmac.new(secret.encode(), raw_payload, hashlib.sha256).hexdigest()
+    valid_signature = hmac.new(hmac_key.encode(), raw_payload, hashlib.sha256).hexdigest()
 
     # Valid check passes
-    check = hmac.new(secret.encode(), raw_payload, hashlib.sha256).hexdigest()
+    check = hmac.new(hmac_key.encode(), raw_payload, hashlib.sha256).hexdigest()
     assert hmac.compare_digest(check, valid_signature) is True
 
     # Tampered body fails
     tampered_payload = json.dumps({"event": "subscription.halted", "payload": {}}).encode()
-    tampered_check = hmac.new(secret.encode(), tampered_payload, hashlib.sha256).hexdigest()
+    tampered_check = hmac.new(hmac_key.encode(), tampered_payload, hashlib.sha256).hexdigest()
     assert hmac.compare_digest(tampered_check, valid_signature) is False

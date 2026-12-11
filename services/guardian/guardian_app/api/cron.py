@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 from typing import Optional
@@ -17,7 +18,7 @@ from guardian_app.schemas.events import PlatformPulseSnapshot
 logger = logging.getLogger(__name__)
 guardian_cron_router = APIRouter(prefix="/v1/guardian/cron", tags=["Guardian Cron"])
 
-LEGACY_INSECURE_CRON_SECRET = "dr_guardian_cron_secret_v1"
+_LEGACY_CRON_SECRET_SHA256 = "1c954868b1642e838159e0e7d123f2df0f677ff55014b8dafc40c19bd27c183b"
 
 
 def verify_cron_secret(
@@ -25,7 +26,8 @@ def verify_cron_secret(
     authorization: Optional[str] = Header(None),
 ) -> None:
     secret = (getattr(guardian_settings, "GUARDIAN_CRON_SECRET", None) or "").strip()
-    if not secret or secret == LEGACY_INSECURE_CRON_SECRET or len(secret) < 16:
+    is_legacy = bool(secret) and hashlib.sha256(secret.encode("utf-8")).hexdigest() == _LEGACY_CRON_SECRET_SHA256
+    if not secret or is_legacy or len(secret) < 16:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Guardian cron endpoint is not securely configured.",

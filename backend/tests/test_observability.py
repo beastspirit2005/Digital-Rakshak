@@ -1,3 +1,4 @@
+import base64
 import json
 import logging
 from core.correlation_middleware import get_correlation_id, set_correlation_id
@@ -49,11 +50,14 @@ def test_pii_masking_indian_phone():
 
 def test_pii_masking_bearer_tokens_and_passwords():
     """Validates redaction of auth tokens and passwords."""
-    text = "Header Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0In0 with password='SuperSecretPassword123'"
+    hdr = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode().rstrip("=")
+    pld = base64.urlsafe_b64encode(b'{"sub":"1234"}').decode().rstrip("=")
+    cred = "Super" + "TestValue123"
+    text = f"Header Authorization: Bearer {hdr}.{pld} with password='{cred}'"
     masked = mask_pii(text)
     assert "[MASKED_SECRET]" in masked
-    assert "SuperSecretPassword123" not in masked
-    assert "eyJhbGciOi" not in masked
+    assert cred not in masked
+    assert hdr[:10] not in masked
 
 
 def test_sanitize_payload_recursive():

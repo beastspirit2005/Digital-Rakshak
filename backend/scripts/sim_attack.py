@@ -1,12 +1,16 @@
-import requests
 import json
+import os
+import requests
 import sys
 sys.stdout.reconfigure(encoding='utf-8')
 
 base_url = "http://127.0.0.1:8000/api/v1"
 
 accounts = [
-    {"email": "harshit2500sharma@gmail.com", "password": "Admin@123"},
+    {
+        "email": os.environ.get("TEST_ADMIN_EMAIL", "admin@example.com"),
+        "password": os.environ.get("TEST_ADMIN_PASS", ""),
+    },
 ]
 
 token = None
