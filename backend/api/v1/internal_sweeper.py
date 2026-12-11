@@ -1,3 +1,4 @@
+import os
 import secrets
 import logging
 from typing import Dict, Any, Optional
@@ -14,6 +15,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/internal/outbox", tags=["Internal Scheduler"])
 
 
+_LEGACY_WEAK_CRON_SECRETS = {"dr_cron_secret_v24_hardened"}
+
+
 def verify_scheduler_secret(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     x_cron_secret: Optional[str] = Header(None, alias="X-Cron-Secret"),
@@ -21,14 +25,23 @@ def verify_scheduler_secret(
 ) -> None:
     """
     Validates dedicated scheduler authorization secret using constant-time comparison.
+    Fails closed if CRON_SECRET is unconfigured, too short, or a known legacy default.
     Accepts:
       - Authorization: Bearer <CRON_SECRET>
       - X-Cron-Secret: <CRON_SECRET>
       - Query param: ?token=<CRON_SECRET>
     """
-    expected_secret = getattr(settings, "CRON_SECRET", None) or os.getenv("CRON_SECRET", "dr_cron_secret_v24_hardened")
-    if not expected_secret or len(expected_secret) < 16:
-        expected_secret = "dr_cron_secret_v24_hardened" 
+    expected_secret = getattr(settings, "CRON_SECRET", None) or os.getenv("CRON_SECRET")
+    if (
+        not expected_secret
+        or len(expected_secret.strip()) < 16
+        or expected_secret in _LEGACY_WEAK_CRON_SECRETS
+    ):
+        logger.error("Outbox scheduler CRON_SECRET is unconfigured or invalid; failing closed.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Scheduler authentication is not configured."
+        )
     provided_secret = None
 
     auth_val = authorization if isinstance(authorization, str) else None

@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 
 from infrastructure.db.session import get_db
 from core.config import settings
+from core.case_access import can_user_access_case, record_audit_event_safe
 from api.deps import (
     get_current_user,
     get_current_user_optional,
@@ -63,6 +64,19 @@ def _is_valid_uuid(val: str) -> bool:
     except (ValueError, AttributeError):
         return False
 
+BANKING_DESK_ROLES = {"admin", "banker", "bank_employee"}
+
+
+def _require_banking_or_admin_user(user: User) -> User:
+    """Enforce bank switch / admin authorization for bulk financial operations."""
+    if not user or user.role not in BANKING_DESK_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bank officer or platform admin authorization required for bank switch telemetry.",
+        )
+    return user
+
+
 def _require_institutional_user(user: User) -> User:
     """Enforce institutional role (admin, police, cyber_cell, banker, bank_employee)."""
     if not user or user.role not in OFFICIAL_INSTITUTIONAL_ROLES:
@@ -73,20 +87,103 @@ def _require_institutional_user(user: User) -> User:
     return user
 
 
-def _verify_transaction_access(txn: Transaction, user: User) -> None:
-    """Ensure callers only access their own transaction unless they hold an institutional role."""
-    if user.role in OFFICIAL_INSTITUTIONAL_ROLES:
+async def _find_linked_cases_for_txn(db: AsyncSession, txn: Transaction) -> List[Case]:
+    """Resolves Case records linked to a transaction via escalation metadata or narrative reference."""
+    linked_cases: List[Case] = []
+    seen_ids = set()
+
+    esc_case_num = (txn.raw_metadata or {}).get("escalated_case_number") if isinstance(txn.raw_metadata, dict) else None
+    if esc_case_num:
+        res = await db.execute(select(Case).where(Case.case_number == esc_case_num))
+        c = res.scalar_one_or_none()
+        if c:
+            linked_cases.append(c)
+            seen_ids.add(c.id)
+
+    if txn.transaction_id:
+        res2 = await db.execute(
+            select(Case).where(Case.scam_text.contains(txn.transaction_id, autoescape=True)).limit(10)
+        )
+        for c in res2.scalars().all():
+            if c.id not in seen_ids:
+                linked_cases.append(c)
+                seen_ids.add(c.id)
+
+    return linked_cases
+
+
+async def _verify_transaction_access(
+    db: AsyncSession,
+    txn: Transaction,
+    user: User,
+    *,
+    allow_citizen_owner: bool = False,
+) -> None:
+    """
+    Scoped authorization for single-transaction investigation/review/escalation:
+    - `admin`, `banker`, `bank_employee`: authorized (bank fraud desk / oversight).
+    - `police`, `cyber_cell`: authorized ONLY when transaction links to a Case the officer
+      is permitted to access (assigned or unassigned intake; never another officer's case or unlinked bank data).
+    - `citizen`: allowed read-only access strictly to own account transactions when `allow_citizen_owner=True`.
+    """
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    if user.role in BANKING_DESK_ROLES:
         return
-    is_owner = (
-        str(user.id) == str(txn.account_id)
-        or (getattr(user, "phone", None) and user.phone == str(txn.account_id))
-        or (getattr(user, "email", None) and user.email == str(txn.account_id))
-    )
-    if not is_owner:
+
+    if user.role in ("police", "cyber_cell"):
+        linked_cases = await _find_linked_cases_for_txn(db, txn)
+        if not linked_cases:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access Denied: Law enforcement access requires an escalated or linked cybercrime case.",
+            )
+        for linked_case in linked_cases:
+            allowed, _ = can_user_access_case(linked_case, user, allow_unassigned_intake=True)
+            if allowed:
+                return
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: You do not have permission to view this transaction record.",
+            detail="Access Denied: Linked case is assigned to another investigator.",
         )
+
+    if allow_citizen_owner:
+        is_owner = (
+            str(user.id) == str(txn.account_id)
+            or (getattr(user, "phone", None) and user.phone == str(txn.account_id))
+            or (getattr(user, "email", None) and user.email == str(txn.account_id))
+        )
+        if is_owner:
+            return
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Access denied: You do not have permission to access this transaction record.",
+    )
+
+
+async def _verify_account_network_access(db: AsyncSession, account_id: str, user: User) -> None:
+    if user.role in BANKING_DESK_ROLES:
+        return
+    if user.role in ("police", "cyber_cell"):
+        clean_acc = (account_id or "").strip()
+        if clean_acc:
+            res = await db.execute(
+                select(Case).where(Case.scam_text.contains(clean_acc, autoescape=True)).limit(10)
+            )
+            for c in res.scalars().all():
+                allowed, _ = can_user_access_case(c, user, allow_unassigned_intake=True)
+                if allowed:
+                    return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access Denied: No authorized investigation case references this bank account.",
+        )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Institutional authorization required to query account risk networks.",
+    )
 
 
 
@@ -164,6 +261,7 @@ async def ingest_transaction(
     features, graph patterns, and attack DNA, applies adaptive friction,
     persists records in PostgreSQL, and updates Neo4j.
     """
+    _require_banking_or_admin_user(user)
     txn_id_str = payload.transaction_id or f"TXN-{uuid.uuid4().hex[:10].upper()}"
     now = payload.timestamp or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -503,6 +601,7 @@ async def upload_transactions_csv(
     evaluates each transaction synchronously or in batch, persists records,
     and returns aggregated prevention metrics.
     """
+    _require_banking_or_admin_user(user)
     if not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files (.csv) are supported")
 
@@ -617,6 +716,10 @@ async def analyze_transaction_on_demand(
     txn = await _get_txn_by_id_or_code(db, id)
     if not txn:
         raise HTTPException(status_code=404, detail=f"Transaction {id} not found")
+    await _verify_transaction_access(db, txn, user, allow_citizen_owner=False)
+    await record_audit_event_safe(
+        db, actor=user, action="TRANSACTION_AI_ENRICHED", resource_type="transaction", resource_id=txn.transaction_id
+    )
 
     reason_codes = txn.decision.reason_codes if txn.decision else []
     base_explanation = txn.decision.explanation_text if txn.decision else "Standard transaction processing."
@@ -680,6 +783,7 @@ async def get_transaction_risk(
     txn = await _get_txn_by_id_or_code(db, id)
     if not txn or not txn.score:
         raise HTTPException(status_code=404, detail=f"Risk score for transaction {id} not found")
+    await _verify_transaction_access(db, txn, user, allow_citizen_owner=False)
 
     return RiskScoreResponse(
         transaction_id=txn.transaction_id,
@@ -705,6 +809,7 @@ async def get_transaction_explanation(
     txn = await _get_txn_by_id_or_code(db, id)
     if not txn or not txn.decision:
         raise HTTPException(status_code=404, detail=f"Explanation for transaction {id} not found")
+    await _verify_transaction_access(db, txn, user, allow_citizen_owner=False)
 
     attack_dna = (txn.raw_metadata or {}).get("attack_dna")
     graph_risk = (txn.raw_metadata or {}).get("graph_risk")
@@ -743,6 +848,10 @@ async def review_transaction(
     txn = await _get_txn_by_id_or_code(db, id)
     if not txn:
         raise HTTPException(status_code=404, detail=f"Transaction {id} not found")
+    await _verify_transaction_access(db, txn, user, allow_citizen_owner=False)
+    await record_audit_event_safe(
+        db, actor=user, action="TRANSACTION_REVIEWED", resource_type="transaction", resource_id=txn.transaction_id
+    )
 
     decision_input = payload.human_decision.strip().upper()
     if decision_input not in [d.value for d in FeedbackDecision]:
@@ -835,6 +944,7 @@ async def escalate_transaction_to_case(
     txn = await _get_txn_by_id_or_code(db, id)
     if not txn:
         raise HTTPException(status_code=404, detail=f"Transaction {id} not found")
+    await _verify_transaction_access(db, txn, user, allow_citizen_owner=False)
 
     # Check if this transaction has already been escalated
     existing_case = None
@@ -949,7 +1059,7 @@ async def get_risk_feed(
     Paginated real-time monitoring feed for the banker transactions dashboard.
     Returns latest transactions joined with risk score and action decision.
     """
-    _require_institutional_user(user)
+    _require_banking_or_admin_user(user)
     query = (
         select(Transaction)
         .options(
@@ -1025,7 +1135,7 @@ async def get_attack_campaigns(
     Aggregates recent transactions by coordinated Attack DNA signatures
     to identify emerging fraud waves across the banking network.
     """
-    _require_institutional_user(user)
+    _require_banking_or_admin_user(user)
     # Fetch recent high-risk transactions
     query = (
         select(Transaction)
@@ -1109,9 +1219,14 @@ async def get_attack_campaigns(
 @router.get("/accounts/{account_id}/risk-network", response_model=Dict[str, Any])
 async def get_account_risk_network(
     account_id: str,
+    db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user)
 ):
     _require_institutional_user(user)
+    await _verify_account_network_access(db, account_id, user)
+    await record_audit_event_safe(
+        db, actor=user, action="ACCOUNT_RISK_NETWORK_QUERIED", resource_type="account", resource_id=account_id.strip(), commit=True
+    )
     """
     Returns 2-hop graph neighborhood for an account formatted for Cytoscape.js,
     visualizing linked transactions, beneficiaries, and shared device networks.
@@ -1141,7 +1256,7 @@ async def sse_transaction_stream(
     if not raw_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication token required for live stream")
     user = await get_current_user_ws(raw_token, db)
-    _require_institutional_user(user)
+    _require_banking_or_admin_user(user)
     """
     Server-Sent Events (SSE) HTTP endpoint for clients that cannot use WebSockets.
     Streams transaction events as 'text/event-stream'.
@@ -1190,7 +1305,7 @@ async def get_transaction_detail(
     txn = await _get_txn_by_id_or_code(db, id)
     if not txn:
         raise HTTPException(status_code=404, detail=f"Transaction {id} not found")
-    _verify_transaction_access(txn, user)
+    await _verify_transaction_access(db, txn, user, allow_citizen_owner=True)
 
     features_dict = {f.feature_name: float(f.feature_value) for f in (txn.features or [])}
     feedbacks_list = [

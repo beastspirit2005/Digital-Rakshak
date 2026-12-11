@@ -8,7 +8,7 @@ from sqlalchemy import or_
 import uuid
 
 from infrastructure.db.session import get_db
-from core.security import decode_access_token
+from core.security import decode_access_token, is_token_revoked
 from domain.models.user import User
 from infrastructure.db.knowledge import KnowledgeBase
 
@@ -54,9 +54,9 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
     payload = decode_access_token(token)
-    if not payload:
-        logger.warning("Token decode failed for request to %s", request.url.path)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if not payload or await is_token_revoked(payload):
+        logger.warning("Token decode/revocation check failed for request to %s", request.url.path)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked token")
     
     user_id = payload.get("sub")
     if not user_id:
@@ -87,8 +87,8 @@ async def get_current_user_allow_unapproved(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
     payload = decode_access_token(token)
-    if not payload:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if not payload or await is_token_revoked(payload):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked token")
     
     user_id = payload.get("sub")
     if not user_id:
@@ -121,7 +121,7 @@ async def get_current_user_optional(
     if not token:
         return None
     payload = decode_access_token(token)
-    if not payload:
+    if not payload or await is_token_revoked(payload):
         return None
     user_id = payload.get("sub")
     if not user_id:
@@ -140,8 +140,8 @@ async def get_current_user_ws(token: Optional[str], db: AsyncSession) -> User:
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing authentication token")
     payload = decode_access_token(token)
-    if not payload:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if not payload or await is_token_revoked(payload):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked token")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token subject")

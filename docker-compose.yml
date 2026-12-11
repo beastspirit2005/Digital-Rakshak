@@ -119,6 +119,27 @@ services:
       retries: 5
       start_period: 15s
 
+  guardian:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: 1065925/digital-rakshak-backend:latest
+    container_name: dr-guardian
+    restart: unless-stopped
+    command: python -m runtime.guardian_daemon
+    env_file:
+      - ./backend/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - GUARDIAN_ENABLED=true
+      - GUARDIAN_OBSERVATION_INTERVAL_SECONDS=30
+
 volumes:
   postgres_data:
   neo4j_data:

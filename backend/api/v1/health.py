@@ -1,6 +1,7 @@
 import time
 import os
 import logging
+import asyncio
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
@@ -80,15 +81,15 @@ async def health_check(db: AsyncSession = Depends(get_db)):
     try:
         start_time = time.time()
         graph = IntelligenceGraph()
-        # verify_connectivity works on the driver directly
-        await graph.driver.verify_connectivity()
+        # verify_connectivity with a strict 1.5s timeout to avoid blocking health checks
+        await asyncio.wait_for(graph.driver.verify_connectivity(), timeout=1.5)
         await graph.close()
         health_status["services"]["neo4j"] = {
             "status": "up",
             "latency_ms": round((time.time() - start_time) * 1000, 2)
         }
     except Exception as e:
-        logger.error(f"Neo4j health check failed: {e}")
+        logger.warning(f"Neo4j health check unavailable: {e}")
         health_status["status"] = "degraded"
         health_status["services"]["neo4j"] = {"status": "down", "error": str(e)}
 
@@ -101,13 +102,13 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         if ai_mode == "groq":
             from infrastructure.ai.groq_client import GroqClient
             client = GroqClient()
-            await client.generate_text("ping", model_name="openai/gpt-oss-20b")
+            await asyncio.wait_for(client.generate_text("ping", model_name="openai/gpt-oss-20b"), timeout=2.5)
             provider = "Groq (Cloud)"
             model = "Llama 3 70B/8B"
         else:
             import httpx
             async with httpx.AsyncClient() as httpx_client:
-                response = await httpx_client.get(f"{settings.OLLAMA_HOST}")
+                response = await asyncio.wait_for(httpx_client.get(f"{settings.OLLAMA_HOST}"), timeout=2.0)
                 response.raise_for_status()
             provider = "Ollama (Offline)"
             model = getattr(settings, "OLLAMA_MODEL", "llama3:8b")
@@ -127,7 +128,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
             "last_failure": None
         }
     except Exception as e:
-        logger.error(f"AI Provider health check failed: {e}")
+        logger.warning(f"AI Provider health check unavailable: {e}")
         health_status["status"] = "degraded"
         health_status["services"]["ai"]["status"] = "down"
         health_status["services"]["ai"]["error"] = str(e)

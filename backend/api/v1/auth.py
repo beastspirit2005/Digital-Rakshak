@@ -4,7 +4,7 @@ import secrets
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Request, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Response, status, Request, UploadFile, File, Form
 from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -12,10 +12,11 @@ from sqlalchemy.future import select
 from infrastructure.db.session import get_db
 from infrastructure.smtp.email_service import send_otp_email, send_approval_pending_email, send_welcome_email, send_password_reset_otp_email, send_email
 from domain.models.user import User
-from core.security import create_access_token, get_password_hash, verify_password
+from core.security import create_access_token, decode_access_token, get_password_hash, revoke_token_payload, verify_password
+from core.case_access import record_audit_event_safe
 from core.file_security import validate_and_save_kyc_file
 from core.config import settings
-from api.deps import OFFICIAL_INSTITUTIONAL_ROLES
+from api.deps import OFFICIAL_INSTITUTIONAL_ROLES, oauth2_scheme
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -591,6 +592,32 @@ async def verify_otp(request: Request, data: VerifyOTPRequest, db: AsyncSession 
         }
     }
 
+
+@router.post("/logout")
+async def logout_session(
+    request: Request,
+    response: Response,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revokes the caller's active JWT (`jti`) and clears session cookie."""
+    raw_token = token or request.cookies.get("access_token")
+    if raw_token:
+        payload = decode_access_token(raw_token)
+        if payload:
+            await revoke_token_payload(payload)
+            await record_audit_event_safe(
+                db,
+                actor=None,
+                action="USER_LOGOUT",
+                resource_type="session",
+                resource_id=str(payload.get("sub") or "unknown"),
+                metadata_json={"jti": payload.get("jti")},
+                commit=True,
+            )
+    response.delete_cookie("access_token")
+    return {"status": "logged_out"}
+
 @router.post("/login-password")
 @limiter.limit("10/minute")
 async def login_password(request: Request, data: LoginPasswordRequest, db: AsyncSession = Depends(get_db)):
@@ -658,6 +685,32 @@ async def login_password(request: Request, data: LoginPasswordRequest, db: Async
             "is_pro": is_user_pro,
         }
     }
+
+
+@router.post("/logout")
+async def logout_session(
+    request: Request,
+    response: Response,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revokes the caller's active JWT (`jti`) and clears session cookie."""
+    raw_token = token or request.cookies.get("access_token")
+    if raw_token:
+        payload = decode_access_token(raw_token)
+        if payload:
+            await revoke_token_payload(payload)
+            await record_audit_event_safe(
+                db,
+                actor=None,
+                action="USER_LOGOUT",
+                resource_type="session",
+                resource_id=str(payload.get("sub") or "unknown"),
+                metadata_json={"jti": payload.get("jti")},
+                commit=True,
+            )
+    response.delete_cookie("access_token")
+    return {"status": "logged_out"}
 
 @router.post("/forgot-password")
 @limiter.limit("5/minute")
@@ -902,3 +955,29 @@ async def google_auth(request: Request, data: GoogleAuthRequest, db: AsyncSessio
             "is_pro": is_user_pro,
         }
     }
+
+
+@router.post("/logout")
+async def logout_session(
+    request: Request,
+    response: Response,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revokes the caller's active JWT (`jti`) and clears session cookie."""
+    raw_token = token or request.cookies.get("access_token")
+    if raw_token:
+        payload = decode_access_token(raw_token)
+        if payload:
+            await revoke_token_payload(payload)
+            await record_audit_event_safe(
+                db,
+                actor=None,
+                action="USER_LOGOUT",
+                resource_type="session",
+                resource_id=str(payload.get("sub") or "unknown"),
+                metadata_json={"jti": payload.get("jti")},
+                commit=True,
+            )
+    response.delete_cookie("access_token")
+    return {"status": "logged_out"}

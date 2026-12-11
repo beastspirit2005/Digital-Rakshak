@@ -12,7 +12,13 @@
       "maxDuration": 60,
       "memory": 1024
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/v1/guardian/cron/observe",
+      "schedule": "*/5 * * * *"
+    }
+  ]
 }
 
 

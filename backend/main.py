@@ -84,12 +84,28 @@ async def lifespan(app: FastAPI):
         from runtime.sla_monitor_daemon import sla_monitor_daemon
         asyncio.create_task(sla_monitor_daemon.start_daemon(interval_seconds=3600))
         logger.info("Proactive SLA Overdue Monitor Daemon registered.")
+
+        # Start Rakshak Guardian Supervisory Daemon (disabled in proxy mode)
+        if getattr(settings, "GUARDIAN_BRIDGE_MODE", "legacy") != "proxy":
+            try:
+                from guardian.config import guardian_settings
+                from runtime.guardian_daemon import guardian_daemon
+                if getattr(guardian_settings, "GUARDIAN_ENABLED", True):
+                    asyncio.create_task(guardian_daemon.start_daemon())
+                    logger.info("Rakshak Guardian supervisory daemon registered.")
+            except Exception as g_err:
+                logger.warning(f"Rakshak Guardian daemon startup note: {g_err}")
     else:
         logger.info("Running in serverless environment; skipping background worker daemons and startup migrations.")
 
     yield
 
     if not is_serverless:
+        try:
+            from runtime.guardian_daemon import guardian_daemon
+            guardian_daemon.stop_daemon()
+        except Exception as g_stop_err:
+            logger.warning(f"Error stopping Guardian daemon: {g_stop_err}")
         try:
             from infrastructure.event_bus.redis_streams import event_bus
             await event_bus.close()
@@ -284,6 +300,10 @@ from api.v1.users import router as users_router
 from api.v1.cases import router as cases_router
 from api.v1.graph import router as graph_router
 from api.v1.agents import router as agents_router
+from api.v1.registry import agent_registry_router, swarm_registry_router
+from api.v1.investigations import investigations_router
+from api.v1.deception_decoys import router as deception_decoy_router
+from api.v1.deception import router as deception_router
 from api.v1.takedowns import router as takedowns_router
 from api.v1.health import router as health_router
 from api.v1.analytics import router as analytics_router
@@ -317,6 +337,11 @@ app.include_router(users_router, prefix=f"{settings.API_V1_STR}/users", tags=["u
 app.include_router(cases_router, prefix=f"{settings.API_V1_STR}/cases", tags=["cases"])
 app.include_router(graph_router, prefix=f"{settings.API_V1_STR}/graph", tags=["graph"])
 app.include_router(agents_router, prefix=f"{settings.API_V1_STR}/agents", tags=["agents"])
+app.include_router(agent_registry_router, prefix=f"{settings.API_V1_STR}/agents", tags=["Agent Registry"])
+app.include_router(swarm_registry_router, prefix=f"{settings.API_V1_STR}/swarms", tags=["Swarm Registry"])
+app.include_router(investigations_router, prefix=f"{settings.API_V1_STR}/investigations", tags=["Investigative Orchestrator"])
+app.include_router(deception_decoy_router, prefix=f"{settings.API_V1_STR}/decoy", tags=["Defensive Deception Gateways"])
+app.include_router(deception_router, prefix=f"{settings.API_V1_STR}/deception", tags=["Defensive Deception Intelligence"])
 app.include_router(takedowns_router, prefix=f"{settings.API_V1_STR}/takedowns", tags=["takedowns"])
 app.include_router(transactions_router, prefix=f"{settings.API_V1_STR}/transactions", tags=["transactions"])
 app.include_router(analytics_router, prefix=f"{settings.API_V1_STR}")
@@ -327,7 +352,9 @@ app.include_router(settings_router, prefix=f"{settings.API_V1_STR}/admin", tags=
 app.include_router(osint_router, prefix=f"{settings.API_V1_STR}/admin/osint", tags=["osint"])
 app.include_router(support_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(help_chat_router, prefix=f"{settings.API_V1_STR}/help")
-app.include_router(mock_apis_router, prefix=f"{settings.API_V1_STR}/mock-apis", tags=["mock_apis"])
+_is_prod_runtime = settings.ENVIRONMENT == "production" or os.getenv("VERCEL") == "1"
+if not _is_prod_runtime:
+    app.include_router(mock_apis_router, prefix=f"{settings.API_V1_STR}/mock-apis", tags=["mock_apis"])
 app.include_router(evidence_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(stream_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(entities_router, prefix=f"{settings.API_V1_STR}")
@@ -343,7 +370,20 @@ app.include_router(police_proximity_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(notifications_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(bank_escalation_router, prefix=f"{settings.API_V1_STR}", tags=["bank_escalation"])
 app.include_router(internal_sweeper_router, prefix=f"{settings.API_V1_STR}", tags=["internal_sweeper"])
-app.include_router(mock_bank_router, prefix=f"{settings.API_V1_STR}", tags=["mock_bank"])
+if not _is_prod_runtime:
+    app.include_router(mock_bank_router, prefix=f"{settings.API_V1_STR}", tags=["mock_bank"])
+
+from api.v1.guardian_bridge import router as guardian_bridge_router
+app.include_router(guardian_bridge_router, prefix=f"{settings.API_V1_STR}")
+
+if getattr(settings, "GUARDIAN_BRIDGE_MODE", "legacy") == "proxy":
+    from api.v1.guardian_proxy import guardian_proxy_router
+    app.include_router(guardian_proxy_router, prefix=f"{settings.API_V1_STR}/guardian", tags=["Guardian Supervisory System (BFF Proxy)"])
+else:
+    from guardian.api.routes import guardian_router
+    from guardian.api.cron import guardian_cron_router
+    app.include_router(guardian_router, prefix=f"{settings.API_V1_STR}/guardian", tags=["Guardian Supervisory System"])
+    app.include_router(guardian_cron_router, prefix=f"{settings.API_V1_STR}/guardian", tags=["Guardian Serverless Cron"])
 
 
 

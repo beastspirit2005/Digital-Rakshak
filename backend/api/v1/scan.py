@@ -318,6 +318,13 @@ async def live_prevention_scan(
             # 2. Generative Zero-Day Reasoning (Local Ollama llama3:8b vs Remote Groq LPU)
             # Only run if not already definitively verified as safe or malicious
             if is_safe and indicator_status != "VERIFIED_LEGITIMATE":
+                from core.analysis_state import is_analysis_degraded
+                if await is_analysis_degraded():
+                    raise HTTPException(
+                        status_code=503,
+                        detail="ANALYSIS_DEGRADED: AI analysis temporarily unavailable. Please submit for manual investigator review.",
+                    )
+
                 from core.config import settings
                 use_local = settings.FORCE_LOCAL_INFERENCE or settings.DEFAULT_AI_MODE == "ollama"
                 

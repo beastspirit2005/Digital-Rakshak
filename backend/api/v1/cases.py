@@ -991,14 +991,20 @@ async def get_case(
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
         
-    role = user.role
-    user_id = str(user.id)
-    
-    if role == "citizen":
-        if str(case.submitted_by) != user_id:
-            raise HTTPException(status_code=403, detail="Not authorized to view this case")
-    elif role not in ["admin", "police", "cyber_cell"]:
-        raise HTTPException(status_code=403, detail="Not authorized to view case details")
+    from core.case_access import can_user_access_case, record_audit_event_safe
+    allowed, reason = can_user_access_case(case, user, allow_unassigned_intake=True)
+    if not allowed:
+        raise HTTPException(status_code=403, detail=reason or "Not authorized to view this case")
+    if user.role in ["admin", "police", "cyber_cell"]:
+        await record_audit_event_safe(
+            db,
+            actor=user,
+            action="CASE_VIEWED",
+            resource_type="case",
+            resource_id=case.id,
+            metadata_json={"case_number": case.case_number},
+            commit=True,
+        )
 
     # If case.ai_decision lacks entities, dynamically extract entities from scam_text / transaction details
     if not case.ai_decision or not isinstance(case.ai_decision, dict):
@@ -1058,14 +1064,21 @@ async def get_case_evidence(
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
         
-    role = user.role
-    user_id = str(user.id)
-    
-    if role == "citizen":
-        if str(case.submitted_by) != user_id:
-            raise HTTPException(status_code=403, detail="Not authorized to view this case")
-    elif role not in ["admin", "police", "cyber_cell"]:
+    from core.case_access import can_user_access_case, record_audit_event_safe
+    if user.role not in ["admin", "police", "cyber_cell", "citizen"]:
         raise HTTPException(status_code=403, detail="Not authorized to access case evidence")
+    allowed, reason = can_user_access_case(case, user, allow_unassigned_intake=True)
+    if not allowed:
+        raise HTTPException(status_code=403, detail=reason or "Not authorized to access case evidence")
+    await record_audit_event_safe(
+        db,
+        actor=user,
+        action="CASE_EVIDENCE_ACCESSED",
+        resource_type="case",
+        resource_id=case.id,
+        metadata_json={"case_number": case.case_number},
+        commit=True,
+    )
         
     result = await db.execute(select(Evidence).where(Evidence.case_id == case.id))
     evidence = result.scalar_one_or_none()
@@ -1763,49 +1776,47 @@ async def process_case_background(
                 payload = {"text": processed_text, "ai_mode": ai_mode}
                 
                 try:
-                    from raic.orchestrator import RAICOrchestrator
-                    from raic.factory import RAICFactory
-                    from raic.decision.fusion import EvidenceFusion
-                    from raic.decision.consensus import ConsensusEngine
-                    from raic.decision.calibration import ConfidenceCalibration
-                    from raic.decision.decision import DecisionEngine
-                    from raic.decision.explainability import ExplainabilityEngine
-                    from shared.contexts.investigation import InvestigationContext
-                    from core.config import settings
-                    
-                    # Build fully-wired DI container via RAICFactory
-                    registry, planner, engine = RAICFactory.build(
-                        ai_mode=getattr(settings, "DEFAULT_AI_MODE", "groq")
+                    from raic.drio.orchestrator import DRIOOrchestrator
+                    from domain.models.evidence import Evidence as EvidenceModel
+
+                    ev_rows = (
+                        await db.execute(select(EvidenceModel).where(EvidenceModel.case_id == case.id))
+                    ).scalars().all()
+
+                    async def _ws_callback(_cid, agent_name, st, message=None, confidence=None):
+                        await broadcaster.emit_agent_event(
+                            case.case_number, agent_name, st, message=message, confidence=confidence
+                        )
+
+                    drio_res = await DRIOOrchestrator().run_investigation(
+                        db,
+                        case=case,
+                        evidence_records=ev_rows,
+                        file_path=file_path,
+                        extra_metadata={"ai_mode": ai_mode},
+                        narrative_override=payload.get("text", ""),
+                        on_agent_event=_ws_callback,
                     )
-                    fusion = EvidenceFusion()
-                    consensus = ConsensusEngine()
-                    calibration = ConfidenceCalibration()
-                    decision = DecisionEngine()
-                    explainability = ExplainabilityEngine()
-                    
-                    orchestrator = RAICOrchestrator(
-                        planner, engine, fusion, consensus, calibration, decision, explainability
-                    )
-                    
-                    # Build Context
-                    investigation = InvestigationContext(
-                        case_id=case.case_number,
-                        initial_report=payload.get("text", ""),
-                        evidence=[file_path] if file_path else [],
-                        runtime="API"
-                    )
-                    
-                    async def _ws_callback(cid, agent_name, status, message=None, confidence=None):
-                        await broadcaster.emit_agent_event(cid, agent_name, status, message=message, confidence=confidence)
-                        
-                    state = await orchestrator.execute_investigation(investigation, on_agent_event=_ws_callback)
-                    
-                    fused_decision = state.decision
-                    if "confidence" not in fused_decision:
-                        fused_decision["confidence"] = state.confidence_score
+                    fused_decision = {
+                        "decision": drio_res.report.overall_decision,
+                        "confidence": drio_res.report.overall_confidence,
+                        "scam_type_classification": drio_res.context.fraud_category,
+                        "threat_class": drio_res.context.fraud_category,
+                        "plan_id": str(drio_res.plan.id),
+                        "report_id": drio_res.report.report_id,
+                        "agents_activated": drio_res.report.agents_activated,
+                        "verified_findings_count": len(drio_res.report.verified_findings),
+                        "analytical_inferences_count": len(drio_res.report.analytical_inferences),
+                        "unverified_intelligence_count": len(drio_res.report.unverified_intelligence),
+                        "contradictions": [c.model_dump() for c in drio_res.report.contradictions],
+                        "missing_information": drio_res.report.missing_information,
+                        "summary": drio_res.report.summary,
+                        "human_review_status": drio_res.report.human_review_status,
+                        "extracted_entities": drio_res.context.extracted_entities,
+                    }
                 except Exception as e:
                     import logging
-                    logging.getLogger(__name__).error(f"RAIC Orchestrator failed, falling back to legacy pipeline: {str(e)}")
+                    logging.getLogger(__name__).error(f"DR-IO Orchestrator failed, falling back to legacy pipeline: {str(e)}")
                     # Phase 2: Agent Dispatch
                     from domain.agents.behaviour_agent import BehaviourAgent
                     from domain.agents.threat_agent import ThreatAnalysisAgent
@@ -1885,7 +1896,10 @@ async def process_case_background(
             await db.commit()
             
             # Phase 4: Data Persistence via IntelligenceAgent
-            entities = c_res.get("entities", {}) if not (report_type and report_type.lower() == "counterfeit") else {}
+            entities = (
+                fused_decision.get("extracted_entities")
+                or (c_res.get("entities", {}) if "c_res" in locals() else {})
+            ) if not (report_type and report_type.lower() == "counterfeit") else {}
             from domain.agents.intelligence_agent import IntelligenceAgent
             intelligence_payload = {
                 "decision": fused_decision,
@@ -2141,10 +2155,16 @@ async def evaluate_sla_cron(
     Can be invoked by serverless cron jobs (Vercel Cron / Cloud Scheduler) passing
     the `x-cron-secret` header, or by an authenticated administrator.
     """
+    import secrets as _secrets
     from core.config import settings
     from runtime.sla_monitor_daemon import sla_monitor_daemon
 
-    is_valid_secret = bool(x_cron_secret and (x_cron_secret == settings.CRON_SECRET or x_cron_secret == settings.SECRET_KEY))
+    is_valid_secret = False
+    if x_cron_secret:
+        if settings.CRON_SECRET and len(settings.CRON_SECRET) >= 16 and _secrets.compare_digest(x_cron_secret, settings.CRON_SECRET):
+            is_valid_secret = True
+        elif settings.SECRET_KEY and _secrets.compare_digest(x_cron_secret, settings.SECRET_KEY):
+            is_valid_secret = True
     is_admin = bool(user and getattr(user, "role", None) == "admin")
 
     if not (is_valid_secret or is_admin):

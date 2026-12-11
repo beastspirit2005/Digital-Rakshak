@@ -26,6 +26,8 @@ from domain.models.user import User
 
 from api.deps import get_current_user, get_current_user_optional
 
+from core.case_access import can_user_access_case, record_audit_event_safe
+
 
 
 logger = logging.getLogger(__name__)
@@ -95,7 +97,7 @@ async def upload_evidence(
 
         )
 
-    # 1.1 BOLA / IDOR Protection: Verify case ownership before ingestion
+    # 1.1 BOLA / IDOR Protection: Enforce scoped case authorization before ingestion
     if case_id:
         from domain.models.case import Case
         c_res = await db.execute(select(Case).where(Case.id == case_id))
@@ -105,10 +107,11 @@ async def upload_evidence(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Associated case '{case_id}' not found in the national case registry."
             )
-        if user.role == "citizen" and str(case_obj.submitted_by) != str(user.id):
+        allowed, reason = can_user_access_case(case_obj, user, allow_unassigned_intake=True)
+        if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Not authorized to attach evidence to another citizen's case."
+                detail=reason or "Not authorized to attach evidence to this case."
             )
 
 
@@ -203,88 +206,79 @@ async def upload_evidence(
 
 
 
-async def _check_evidence_access(evidence: Evidence, user: Optional[User], db: AsyncSession) -> None:
-
+async def _check_evidence_access(
+    evidence: Evidence,
+    user: Optional[User],
+    db: AsyncSession,
+    *,
+    audit_action: str = "EVIDENCE_ACCESSED",
+    commit_audit: bool = False,
+) -> None:
     if not user:
-
         raise HTTPException(
-
             status_code=status.HTTP_401_UNAUTHORIZED,
-
             detail="Authentication required to access Evidence Vault artifacts.",
-
         )
 
-    # Institutional roles: Admin and Police/Cyber Cell have authorized forensic access
+    is_owner = bool(evidence.evidence_owner and evidence.evidence_owner == user.id)
 
-    if user.role in ["admin", "police", "cyber_cell"]:
-
+    if user.role == "admin":
+        await record_audit_event_safe(
+            db,
+            actor=user,
+            action=audit_action,
+            resource_type="evidence",
+            resource_id=evidence.id,
+            metadata_json={"case_id": str(evidence.case_id) if evidence.case_id else None, "scope": "admin_oversight"},
+            commit=commit_audit,
+        )
         return
 
+    if is_owner:
+        return
 
-
-    # Bank officers are strictly restricted to financial scam cases (CS-03 BOLA Hardening)
-
-    if user.role in ["banker", "bank_employee"]:
-
+    if user.role in ["police", "cyber_cell", "banker", "bank_employee"]:
         if not evidence.case_id:
-
+            if user.role in ["banker", "bank_employee"]:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Bank officers are only authorized to access evidence attached to financial fraud cases.",
+                )
             raise HTTPException(
-
                 status_code=status.HTTP_403_FORBIDDEN,
-
-                detail="Bank officers are only authorized to access evidence attached to financial fraud cases.",
-
+                detail="Access Denied: Unattached evidence artifacts can only be accessed by their owner or platform admin.",
             )
 
         from domain.models.case import Case
-
         case_res = await db.execute(select(Case).where(Case.id == evidence.case_id))
-
         case = case_res.scalars().first()
-
         if not case:
-
             raise HTTPException(
-
                 status_code=status.HTTP_404_NOT_FOUND,
-
                 detail="Associated case not found for this evidence artifact.",
-
             )
 
-        scam_code = (case.scam_type_code or "").upper()
-
-        financial_keywords = ("FIN", "BANK", "UPI", "PAY", "CARD", "LOAN", "INVEST", "CRYPTO", "MULE", "FRAUD", "TXN")
-
-        is_financial = any(kw in scam_code for kw in financial_keywords)
-
-        if not is_financial:
-
+        allowed, reason = can_user_access_case(case, user, allow_unassigned_intake=True)
+        if not allowed:
             raise HTTPException(
-
                 status_code=status.HTTP_403_FORBIDDEN,
-
-                detail="Access Denied: Bank officers are only authorized to view evidence associated with financial fraud investigations.",
-
+                detail=reason or "Not authorized to access this case's evidence artifact.",
             )
 
-        return
-
-
-
-    # Citizens can only access their own submitted evidence
-
-    if evidence.evidence_owner and evidence.evidence_owner == user.id:
-
+        await record_audit_event_safe(
+            db,
+            actor=user,
+            action=audit_action,
+            resource_type="evidence",
+            resource_id=evidence.id,
+            metadata_json={"case_id": str(evidence.case_id), "case_number": getattr(case, "case_number", None)},
+            commit=commit_audit,
+        )
         return
 
     raise HTTPException(
-
         status_code=status.HTTP_403_FORBIDDEN,
-
         detail="Not authorized to access this evidence artifact.",
-
     )
 
 
@@ -325,7 +319,7 @@ async def get_evidence_details(
 
 
 
-    await _check_evidence_access(evidence, user, db)
+    await _check_evidence_access(evidence, user, db, audit_action="EVIDENCE_DETAILS_VIEWED", commit_audit=True)
 
 
 
@@ -403,13 +397,9 @@ async def get_chain_of_custody_history(
 
 
 
-    await _check_evidence_access(evidence, user, db)
+    await _check_evidence_access(evidence, user, db, audit_action="EVIDENCE_COC_HISTORY_VIEWED", commit_audit=True)
 
-
-
-    repo = EvidenceRepository(db)
-
-    history = await repo.get_history(evidence_id)
+    history = await EvidenceRepository(db).get_history(evidence_id)
 
 
 
@@ -463,6 +453,13 @@ async def verify_evidence_integrity(
 
     """
 
+    result = await db.execute(select(Evidence).where(Evidence.id == evidence_id))
+    evidence = result.scalars().first()
+    if not evidence:
+        raise HTTPException(status_code=404, detail="Evidence artifact not found")
+
+    await _check_evidence_access(evidence, user, db, audit_action="EVIDENCE_INTEGRITY_VERIFIED", commit_audit=False)
+
     repo = EvidenceRepository(db)
 
     actor_name = f"{user.full_name} ({user.role})" if user else "Investigator / System"
@@ -515,7 +512,7 @@ async def download_evidence_file(
 
 
 
-    await _check_evidence_access(evidence, user, db)
+    await _check_evidence_access(evidence, user, db, audit_action="EVIDENCE_FILE_DOWNLOADED", commit_audit=False)
 
 
 
