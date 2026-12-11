@@ -51,6 +51,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { Avatar } from "@/components/ui/avatar";
 import { useSessionTimeout } from "@/hooks/use-session-timeout";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { PageQuickGuide } from "@/components/ui/page-quick-guide";
 
 export interface NavItem {
   name: string;
@@ -82,7 +83,7 @@ const adminNavSections: NavSection[] = [
       { name: "National analytics", short: "Analytics", href: "/admin/intelligence", icon: Network },
       { name: "Swarms & registry", short: "Swarms", href: "/admin/swarms", icon: Cpu },
       { name: "Deception engine", short: "Deception", href: "/admin/deception", icon: Radar },
-      { name: "Agent evolution", short: "Evolution", href: "/admin/evolution", icon: GitBranch },
+      { name: "AI upgrades (Evolution)", short: "AI Upgrades", href: "/admin/evolution", icon: GitBranch },
       { name: "DR-VIS voice assistant", short: "Voice", href: "/voice", icon: Mic },
       { name: "Misconduct & disputes", short: "Disputes", href: "/admin/disputes", icon: ShieldAlert },
       { name: "AI pipeline health", short: "AI Health", href: "/admin/ai-health", icon: Bot },
@@ -538,7 +539,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </header>
 
             <main className="flex-1 px-4 sm:px-6 lg:px-8 pb-24 md:pb-10 pt-6">
-              <div className="max-w-[1600px] mx-auto w-full">{children}</div>
+              <div className="max-w-[1600px] mx-auto w-full space-y-5">
+                <PageQuickGuide />
+                {children}
+              </div>
             </main>
           </div>
 
