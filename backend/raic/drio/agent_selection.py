@@ -152,6 +152,7 @@ def _build_input_payload(
     )
     first_verified_ev = next((ev for ev in context.available_evidence if ev.sha256), None)
     primary_ev = first_verified_ev or (context.available_evidence[0] if context.available_evidence else None)
+    fallback_ev_ref = f"case:{context.case_id}"
 
     base_meta: Dict[str, Any] = {
         "case_id": context.case_id,
@@ -180,7 +181,7 @@ def _build_input_payload(
         }
         return {
             "case_id": context.case_id,
-            "evidence_id": primary_ev.evidence_id if primary_ev else context.case_id,
+            "evidence_id": primary_ev.evidence_id if primary_ev else fallback_ev_ref,
             "content_type": "application/json",
             "raw_data": json.dumps(txn_data),
             "metadata": {
@@ -209,7 +210,7 @@ def _build_input_payload(
         }
 
     if selected_agent_key == "evidence_agent":
-        ev_id = primary_ev.evidence_id if primary_ev else context.case_id
+        ev_id = primary_ev.evidence_id if primary_ev else fallback_ev_ref
         ev_text = (
             (primary_ev.content_text if primary_ev else None)
             or (primary_ev.file_path if primary_ev else None)
@@ -239,7 +240,7 @@ def _build_input_payload(
 
     return {
         "case_id": context.case_id,
-        "evidence_id": primary_ev.evidence_id if primary_ev else context.case_id,
+        "evidence_id": primary_ev.evidence_id if primary_ev else fallback_ev_ref,
         "content_type": "text/plain",
         "raw_data": context.narrative or f"Case {context.case_number} ({context.fraud_category})",
         "metadata": base_meta,

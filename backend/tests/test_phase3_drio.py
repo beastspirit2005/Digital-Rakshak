@@ -819,3 +819,120 @@ async def test_cases_process_case_background_uses_drio_orchestrator():
     assert mock_case.ai_decision["decision"] == "SCAM"
     assert mock_case.scam_type_code == "UPI_FRAUD"
     assert result_decision["plan_id"] == fake_report.plan_id
+
+
+@pytest.mark.asyncio
+async def test_drio_without_evidence_files_does_not_leak_case_uuid_into_evidence_fk():
+    """
+    Regression test for PostgreSQL `evidence_references_evidence_id_fkey` violation:
+    when a case has zero Evidence rows, DR-IO must not copy `case.id` into
+    `EvidenceReference.evidence_id` (FK -> evidence.id).
+    """
+    added = []
+    case_id = uuid.uuid4()
+    actor = SimpleNamespace(id=uuid.uuid4(), role="police")
+    case = SimpleNamespace(
+        id=case_id,
+        case_number="CAS-SIM-EMPTY",
+        scam_text="Suspicious GENERAL complaint without uploaded evidence attachments yet.",
+        scam_type_code="GENERAL",
+        estimated_loss_inr=None,
+        latitude=None,
+        longitude=None,
+        city="Delhi",
+        state="Delhi",
+        submitted_by=uuid.uuid4(),
+    )
+
+    mock_db = AsyncMock()
+    mock_db.add = lambda obj: added.append(obj)
+    agents_snap, swarms_snap = _build_in_memory_snapshot()
+
+    async def _fake_create_task(db, **kwargs):
+        return InvestigationTask(
+            id=uuid.uuid4(),
+            plan_id=kwargs["plan_id"],
+            case_id=kwargs["case_id"],
+            swarm_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            agent_version="1.0.0",
+            task_type=kwargs["task_type"],
+            idempotency_key=kwargs["idempotency_key"],
+            depends_on_task_ids=kwargs.get("depends_on_task_ids") or [],
+            required_permissions=kwargs["caller_permissions"],
+            input_payload=kwargs["input_payload"],
+            status="PENDING",
+            attempt_count=0,
+            timeout_seconds=kwargs.get("timeout_seconds", 30),
+        )
+
+    with patch("raic.drio.agent_selection.RegistryService.list_agents", AsyncMock(return_value=agents_snap)), \
+         patch("raic.drio.orchestrator.RegistryService.list_agents", AsyncMock(return_value=agents_snap)), \
+         patch("raic.drio.agent_selection.RegistryService.list_swarms", AsyncMock(return_value=swarms_snap)), \
+         patch("raic.drio.orchestrator.RegistryService.list_swarms", AsyncMock(return_value=swarms_snap)), \
+         patch("raic.drio.task_distributor.TaskDispatchService.create_task", side_effect=_fake_create_task), \
+         patch("raic.drio.task_distributor.TaskDispatchService.flush_outbox_to_streams", AsyncMock(return_value={"published": 0, "retry_scheduled": 0, "dead_lettered": 0})):
+        res = await DRIOOrchestrator().run_investigation(
+            mock_db,
+            case=case,
+            evidence_records=[],
+            actor=actor,
+            registry_override=_make_mock_registry(),
+        )
+
+    assert res.plan.status == "COMPLETED"
+    ev_refs = [o for o in added if isinstance(o, EvidenceReference)]
+    assert len(ev_refs) >= 1
+    assert all(ref.evidence_id is None for ref in ev_refs)
+    assert all(ref.reference_type in ("CASE_NARRATIVE", "ANALYTICAL_REF") for ref in ev_refs)
+
+
+@pytest.mark.asyncio
+async def test_persist_task_result_filters_non_evidence_uuids_like_cluster_case_ids():
+    """Validates only real Evidence.id UUIDs populate EvidenceReference.evidence_id."""
+    from domain.services.task_dispatch_service import TaskDispatchService
+
+    added = []
+    case_id = uuid.uuid4()
+    other_case_uuid = uuid.uuid4()
+    real_ev_uuid = uuid.uuid4()
+    task = InvestigationTask(
+        id=uuid.uuid4(),
+        case_id=case_id,
+        agent_id=uuid.uuid4(),
+        agent_version="1.0.0",
+        task_type="campaign_correlation",
+        idempotency_key=f"idem-ref-{uuid.uuid4().hex}",
+        required_permissions=["case:read"],
+        input_payload={},
+        status="RUNNING",
+    )
+    mock_db = AsyncMock()
+    mock_db.add = lambda obj: added.append(obj)
+
+    res = AgentResult(
+        status="SUCCESS",
+        confidence=0.82,
+        execution_time_ms=12,
+        findings=["Linked artifact + cross-case ref"],
+        evidence_links=[str(case_id), str(other_case_uuid), str(real_ev_uuid)],
+        metadata={},
+    )
+    await TaskDispatchService.persist_task_result(
+        mock_db,
+        task=task,
+        agent_key="cluster_agent",
+        agent_id=task.agent_id,
+        result=res,
+        valid_evidence_ids={real_ev_uuid},
+        commit=False,
+    )
+
+    refs = {r.external_ref: r for r in added if isinstance(r, EvidenceReference)}
+    assert refs[str(case_id)].evidence_id is None
+    assert refs[str(case_id)].reference_type == "CASE_NARRATIVE"
+    assert refs[str(other_case_uuid)].evidence_id is None
+    assert refs[str(other_case_uuid)].reference_type == "ANALYTICAL_REF"
+    assert refs[str(real_ev_uuid)].evidence_id == real_ev_uuid
+    assert refs[str(real_ev_uuid)].reference_type == "CASE_EVIDENCE"
+

@@ -14,12 +14,13 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.case_access import record_audit_event_safe
+from domain.models.evidence import Evidence
 from domain.models.registry import (
     AgentDefinition,
     AgentExecution,
@@ -307,7 +308,7 @@ class TaskDispatchService:
 
         payload = dict(task.input_payload or {})
         ev_ctx = EvidenceContext(
-            evidence_id=str(payload.get("evidence_id") or task.case_id),
+            evidence_id=str(payload.get("evidence_id") or f"case:{task.case_id}"),
             content_type=str(payload.get("content_type") or "text/plain"),
             raw_data=payload.get("raw_data") or payload.get("text"),
             metadata=dict(payload.get("metadata") or {}),
@@ -343,6 +344,7 @@ class TaskDispatchService:
         worker_id: Optional[str] = None,
         started_at: Optional[datetime] = None,
         completed_at: Optional[datetime] = None,
+        valid_evidence_ids: Optional[Set[uuid.UUID]] = None,
         commit: bool = True,
     ) -> AgentFindingContract:
         """
@@ -423,18 +425,53 @@ class TaskDispatchService:
         db.add(finding_row)
         await db.flush()
 
+        candidate_uuids: Set[uuid.UUID] = set()
         for ref_str in contract.evidence_references:
-            ev_uuid = None
             try:
-                ev_uuid = uuid.UUID(ref_str)
+                parsed = uuid.UUID(str(ref_str))
+            except ValueError:
+                continue
+            if parsed != task.case_id:
+                candidate_uuids.add(parsed)
+
+        verified_evidence_uuids: Set[uuid.UUID] = set()
+        if candidate_uuids:
+            if valid_evidence_ids is not None:
+                verified_evidence_uuids = candidate_uuids & valid_evidence_ids
+            elif isinstance(db, AsyncSession):
+                ev_rows = (
+                    await db.execute(select(Evidence.id).where(Evidence.id.in_(list(candidate_uuids))))
+                ).scalars().all()
+                verified_evidence_uuids = set(ev_rows)
+            else:
+                verified_evidence_uuids = set(candidate_uuids)
+
+        for ref_str in contract.evidence_references:
+            parsed_uuid: Optional[uuid.UUID] = None
+            try:
+                parsed_uuid = uuid.UUID(str(ref_str))
             except ValueError:
                 pass
+            ev_uuid = (
+                parsed_uuid
+                if (parsed_uuid is not None and parsed_uuid in verified_evidence_uuids)
+                else None
+            )
+            ref_type = (
+                "CASE_EVIDENCE"
+                if ev_uuid is not None
+                else (
+                    "CASE_NARRATIVE"
+                    if (parsed_uuid == task.case_id or str(ref_str) == f"case:{task.case_id}")
+                    else "ANALYTICAL_REF"
+                )
+            )
             db.add(EvidenceReference(
                 finding_id=finding_row.id,
                 case_id=task.case_id,
                 evidence_id=ev_uuid,
-                reference_type="CASE_EVIDENCE" if ev_uuid else "ANALYTICAL_REF",
-                external_ref=ref_str[:255],
+                reference_type=ref_type,
+                external_ref=str(ref_str)[:255],
                 verified_status="VERIFIED" if finding_class == "VERIFIED_EVIDENCE" else "UNVERIFIED",
             ))
 

@@ -14,7 +14,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,7 +71,7 @@ class TaskDistributionEngine:
     ) -> AgentContext:
         payload = dict(spec.input_payload or {})
         ev_ctx = EvidenceContext(
-            evidence_id=str(payload.get("evidence_id") or case_id),
+            evidence_id=str(payload.get("evidence_id") or f"case:{case_id}"),
             content_type=str(payload.get("content_type") or "text/plain"),
             raw_data=payload.get("raw_data") if "raw_data" in payload else payload.get("text"),
             metadata=dict(payload.get("metadata") or {}),
@@ -175,6 +175,7 @@ class TaskDistributionEngine:
         caller_permissions: Sequence[str],
         actor: Optional[Any] = None,
         registry_override: Any = None,
+        valid_evidence_ids: Optional[Set[uuid.UUID]] = None,
         on_agent_event: AgentEventCallback = None,
     ) -> Tuple[List[AgentFindingContract], List[InvestigationTask]]:
         """
@@ -269,6 +270,7 @@ class TaskDistributionEngine:
                         worker_id=worker_id,
                         started_at=started_at,
                         completed_at=completed_at,
+                        valid_evidence_ids=valid_evidence_ids,
                         commit=False,
                     )
                     contracts.append(contract)

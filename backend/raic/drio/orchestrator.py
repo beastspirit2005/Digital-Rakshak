@@ -13,8 +13,9 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Set
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.case_access import record_audit_event_safe
@@ -179,7 +180,14 @@ class DRIOOrchestrator:
         if execute_tasks and validation.approved and validation.approved_tasks:
             plan.status = "RUNNING"
             if db is not None:
-                await db.flush()
+                await db.commit()
+
+            known_ev_ids: Set[uuid.UUID] = set()
+            for ev_item in context.available_evidence:
+                try:
+                    known_ev_ids.add(uuid.UUID(str(ev_item.evidence_id)))
+                except ValueError:
+                    pass
 
             try:
                 contracts, tasks = await self.distributor.execute_plan(
@@ -191,12 +199,21 @@ class DRIOOrchestrator:
                     caller_permissions=authorized_perms,
                     actor=actor,
                     registry_override=registry_override,
+                    valid_evidence_ids=known_ev_ids,
                     on_agent_event=on_agent_event,
                 )
                 plan.status = "COMPLETED"
             except Exception as exec_exc:
                 logger.error("DR-IO orchestrator execution degraded/failed for plan %s: %s", plan.id, exec_exc)
                 orchestrator_failure = str(exec_exc)
+                if db is not None and isinstance(exec_exc, SQLAlchemyError):
+                    try:
+                        await db.rollback()
+                        reloaded_plan = await db.get(InvestigationPlan, plan.id)
+                        if reloaded_plan is not None:
+                            plan = reloaded_plan
+                    except Exception:
+                        pass
                 plan.status = "FAILED"
                 await record_audit_event_safe(
                     db,
