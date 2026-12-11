@@ -36,11 +36,21 @@ class ExecutionEngine:
                     agent = self._registry.get(agent_name)
                     
                     
+                    evidence_target = investigation.evidence[0] if investigation.evidence else None
+                    if evidence_target is None and getattr(investigation, "raw_text", None):
+                        from shared.contexts.investigation import EvidenceContext
+
+                        evidence_target = EvidenceContext(
+                            evidence_id=investigation.case_id,
+                            content_type="text/plain",
+                            raw_data=investigation.raw_text,
+                        )
+
                     agent_context = AgentContext(
                         investigation_id=investigation.case_id,
                         correlation_id=state.correlation_id,
-                        evidence_target=investigation.evidence[0] if investigation.evidence else None,
-                        runtime=investigation.runtime
+                        evidence_target=evidence_target,
+                        runtime=getattr(investigation, "runtime", None),
                     )
                     
                     if on_agent_event:

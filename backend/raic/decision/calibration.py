@@ -1,5 +1,6 @@
 from typing import Dict, Any, List
 from shared.contexts.execution_state import ExecutionState
+from raic.decision._extract import extract_confidence
 
 class ConfidenceCalibration:
     """
@@ -9,8 +10,9 @@ class ConfidenceCalibration:
     def calibrate(self, state: ExecutionState) -> float:
         valid_probs = []
         for res in state.ai_results.values():
-            if isinstance(res, dict) and "confidence" in res:
-                valid_probs.append(res["confidence"])
+            conf = extract_confidence(res)
+            if conf is not None:
+                valid_probs.append(conf)
                 
         if not valid_probs:
             return 0.0

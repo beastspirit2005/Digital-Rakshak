@@ -49,3 +49,6 @@ class AgentRegistry:
         if name not in self._agents:
             raise ValueError(f"Agent '{name}' not found in registry.")
         return self._agents[name]
+
+    def list_agents(self) -> List[str]:
+        return list(self._agents.keys())

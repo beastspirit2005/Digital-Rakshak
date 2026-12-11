@@ -40,16 +40,21 @@ class IntelligenceAgent(BaseAgent):
             graph = IntelligenceGraph()
             repo = EntityRepository()
             
-            for phone in entities.get("PHONE", []):
+            phones = entities.get("PHONE") or entities.get("phones") or []
+            urls = entities.get("URLS") or entities.get("urls") or []
+            upis = entities.get("UPI") or entities.get("upi_ids") or []
+            ifscs = entities.get("IFSC") or entities.get("ifsc_codes") or []
+
+            for phone in phones:
                 await graph.add_case_entity_link(case_number, "PhoneNumber", str(phone))
                 await repo.store_entity(case_number, "PHONE", str(phone))
-            for url in entities.get("URLS", []):
+            for url in urls:
                 await graph.add_case_entity_link(case_number, "URL", str(url))
                 await repo.store_entity(case_number, "URL", str(url))
-            for upi in entities.get("UPI", []):
+            for upi in upis:
                 await graph.add_case_entity_link(case_number, "UPI_ID", str(upi))
                 await repo.store_entity(case_number, "UPI", str(upi))
-            for ifsc in entities.get("IFSC", []):
+            for ifsc in ifscs:
                 await graph.add_case_entity_link(case_number, "BankAccount", str(ifsc)) # Link financial branch identifier
                 await repo.store_entity(case_number, "BANK_ACCOUNT", str(ifsc))
                 

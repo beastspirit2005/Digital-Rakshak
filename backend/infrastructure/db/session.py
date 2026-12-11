@@ -11,14 +11,17 @@ query_params = parse_qsl(parsed.query)
 query_params = [(k, v) for k, v in query_params if k not in ("ssl", "sslmode")]
 db_url = urlunparse(parsed._replace(query=urlencode(query_params)))
 
-# Neon requires SSL for external connections
+# Require verified TLS certificates for all production environments and any remote DB host.
+# Only explicit local hostnames in non-production may permit self-signed/local TLS.
 import os
 ssl_context = ssl.create_default_context()
-if os.getenv("VERCEL") == "1" or getattr(settings, "ENVIRONMENT", "development") == "production":
+_is_prod = os.getenv("VERCEL") == "1" or getattr(settings, "ENVIRONMENT", "development") == "production"
+_is_local_db_host = (parsed.hostname or "").lower() in ("localhost", "127.0.0.1", "::1", "postgres", "db", "")
+if _is_prod or not _is_local_db_host:
     ssl_context.check_hostname = True
     ssl_context.verify_mode = ssl.CERT_REQUIRED
 else:
-    # Development mode: permit self-signed or local certificates
+    # Local development container/database only
     ssl_context.check_hostname = False
     ssl_context.verify_mode = ssl.CERT_NONE
 

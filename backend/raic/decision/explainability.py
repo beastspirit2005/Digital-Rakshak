@@ -1,5 +1,6 @@
 from typing import Dict, Any, List
 from shared.contexts.execution_state import ExecutionState
+from raic.decision._extract import extract_findings
 
 class ExplainabilityEngine:
     """
@@ -15,10 +16,8 @@ class ExplainabilityEngine:
         
         reasons = []
         for agent, res in state.ai_results.items():
-            if isinstance(res, dict) and "threat_class" in res:
-                reasons.append(f"{agent} detected {res['threat_class']}")
-            elif isinstance(res, dict) and "behaviour_flags" in res:
-                reasons.append(f"{agent} flagged: {', '.join(res['behaviour_flags'])}")
+            for finding in extract_findings(res):
+                reasons.append(f"{agent} {finding}")
                 
         if reasons:
             explanation += "Factors: " + "; ".join(reasons)

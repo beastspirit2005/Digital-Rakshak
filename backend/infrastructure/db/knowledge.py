@@ -187,3 +187,68 @@ class KnowledgeBase:
             logger.info("Knowledge Base Seeded successfully with Laws and Patterns.")
         except Exception as e:
             logger.error(f"Failed to seed knowledge base. Ensure 'CREATE EXTENSION IF NOT EXISTS vector;' was run: {e}")
+
+    @staticmethod
+    def compute_cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
+        """Pure-Python normalized cosine similarity in [0.0, 1.0]."""
+        if not vec_a or not vec_b or len(vec_a) != len(vec_b):
+            return 0.0
+        dot = sum(a * b for a, b in zip(vec_a, vec_b))
+        norm_a = sum(a * a for a in vec_a) ** 0.5
+        norm_b = sum(b * b for b in vec_b) ** 0.5
+        if norm_a == 0.0 or norm_b == 0.0:
+            return 0.0
+        return round(max(0.0, min(1.0, dot / (norm_a * norm_b))), 4)
+
+    async def match_similar_incidents(
+        self,
+        text: str,
+        candidate_incidents: list[dict],
+        *,
+        exclude_case_id: str | None = None,
+        threshold: float = 0.65,
+        top_k: int = 5,
+    ) -> list[dict]:
+        """
+        Matches a case narrative against candidate incidents using pgvector/SentenceTransformer
+        cosine similarity (with deterministic token-Jaccard fallback if embeddings are unavailable).
+        Excludes self-case IDs and enforces similarity threshold to prevent false attribution.
+        """
+        if not text or not candidate_incidents:
+            return []
+
+        query_vec = await self.get_embedding(text)
+        use_vector = bool(query_vec and any(v != 0.0 for v in query_vec))
+        q_tokens = {tok for tok in str(text).lower().split() if len(tok) > 2}
+
+        matches: list[dict] = []
+        for cand in candidate_incidents:
+            cand_id = str(cand.get("case_id") or cand.get("id") or "")
+            if exclude_case_id and cand_id == str(exclude_case_id):
+                continue
+            cand_text = str(cand.get("narrative") or cand.get("scam_text") or "").strip()
+            if not cand_text:
+                continue
+
+            score = 0.0
+            if cand.get("embedding") and use_vector:
+                score = self.compute_cosine_similarity(query_vec, list(cand["embedding"]))
+            elif use_vector:
+                cand_vec = await self.get_embedding(cand_text)
+                if cand_vec and any(v != 0.0 for v in cand_vec):
+                    score = self.compute_cosine_similarity(query_vec, cand_vec)
+            else:
+                c_tokens = {tok for tok in cand_text.lower().split() if len(tok) > 2}
+                union = q_tokens | c_tokens
+                score = round(len(q_tokens & c_tokens) / len(union), 4) if union else 0.0
+
+            if score >= threshold:
+                matches.append({
+                    "case_id": cand_id,
+                    "similarity": score,
+                    "lead_type": "ANALYTICAL_LEAD_ONLY",
+                    "requires_corroboration": True,
+                })
+
+        matches.sort(key=lambda m: m["similarity"], reverse=True)
+        return matches[:top_k]

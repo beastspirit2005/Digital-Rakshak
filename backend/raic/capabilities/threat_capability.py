@@ -15,8 +15,11 @@ class ThreatCapability(ICapability):
         if not text:
             raise ValueError("ThreatCapability requires 'text' in payload.")
             
-        # Execute the engine analysis
-        engine_result = await self._engine.analyze({"text": text})
+        # Execute the engine analysis with task specialization (`threat_classification` | `phishing_url_analysis` | `ioc_matching`)
+        engine_result = await self._engine.analyze({
+            "text": text,
+            "task_type": payload.get("task_type", "threat_classification"),
+        })
         
         # Standardize the output for the RAIC agent
         return engine_result

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
@@ -34,10 +34,28 @@ class InvestigationContext(BaseModel):
     Represents the facts of the case that do not change during execution.
     """
     case_id: str
+    raw_text: Optional[str] = None
     evidence: List[EvidenceContext] = Field(default_factory=list)
     entities: List[Entity] = Field(default_factory=list)
     timeline: List[TimelineEvent] = Field(default_factory=list)
     metadata: InvestigationMetadata = Field(default_factory=InvestigationMetadata)
+    runtime: RuntimeContext = Field(default_factory=RuntimeContext)
+
+    @field_validator("runtime", mode="before")
+    @classmethod
+    def _coerce_runtime(cls, value: Any) -> RuntimeContext:
+        if isinstance(value, RuntimeContext):
+            return value
+        if isinstance(value, dict):
+            return RuntimeContext(**value)
+        if isinstance(value, str):
+            return RuntimeContext(priority="normal")
+        return RuntimeContext()
+
+    @field_validator("evidence", mode="after")
+    @classmethod
+    def _ensure_raw_text_evidence(cls, v: List[EvidenceContext], info) -> List[EvidenceContext]:
+        return v
 
 class AgentContext(BaseModel):
     """

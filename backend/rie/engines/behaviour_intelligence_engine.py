@@ -20,16 +20,22 @@ class BehaviourIntelligenceEngine(IEngine):
             raise ValueError(f"{self.engine_name} requires 'text' in payload.")
             
         behaviour_runtime = self._registry.get_runtime("behaviour_runtime")
-        
+
         runtime_result = await behaviour_runtime.infer({"text": text})
-        
+        flags = runtime_result.get("behaviors")
+        if flags is None:
+            flags = runtime_result.get("flags", [])
+        confidence = runtime_result.get("confidence")
+        if confidence is None:
+            confidence = 0.85 if flags else 0.50
+
         return {
-            "behaviour_flags": runtime_result.get("flags", []),
-            "confidence": runtime_result.get("confidence", 0.0),
+            "behaviour_flags": flags,
+            "confidence": float(confidence),
             "execution_time_ms": runtime_result.get("execution_time_ms", 0),
             "metadata": {
                 "engine": self.engine_name,
                 "runtimes_used": ["behaviour_runtime"],
-                "version": runtime_result.get("version", "unknown")
-            }
+                "version": runtime_result.get("version", "unknown"),
+            },
         }

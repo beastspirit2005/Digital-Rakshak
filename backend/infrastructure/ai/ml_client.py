@@ -274,26 +274,29 @@ class RakshakCoreClient:
 
         # Inference with PyTorch if available
         if self.model is not None and self.tokenizer is not None and ML_AVAILABLE:
-            inputs = self.tokenizer(
-                eval_text, add_special_tokens=True, max_length=128,
-                padding='max_length', truncation=True, return_tensors='pt'
-            ).to(self.device)
-            
-            with torch.no_grad():
-                threat_logits, behavior_logits = self.model(input_ids=inputs['input_ids'], attention_mask=inputs['attention_mask'])
-                probs = torch.softmax(threat_logits / max(self.temperature, 0.1), dim=1).cpu().numpy()[0]
-                pred_idx = int(np.argmax(probs))
-                confidence = float(probs[pred_idx])
-                threat_class = self.classes[pred_idx] if pred_idx < len(self.classes) else "Safe"
-                
-                sig_behaviors = torch.sigmoid(behavior_logits).cpu().numpy()[0]
-                detected_bhs = [self.behavior_cols[i] for i, val in enumerate(sig_behaviors) if val > 0.45]
-                
-            return {
-                "threat_class": threat_class,
-                "confidence": confidence,
-                "behaviors": detected_bhs
-            }
+            try:
+                inputs = self.tokenizer(
+                    eval_text, add_special_tokens=True, max_length=128,
+                    padding='max_length', truncation=True, return_tensors='pt'
+                ).to(self.device)
+
+                with torch.no_grad():
+                    threat_logits, behavior_logits = self.model(input_ids=inputs['input_ids'], attention_mask=inputs['attention_mask'])
+                    probs = torch.softmax(threat_logits / max(self.temperature, 0.1), dim=1).cpu().numpy()[0]
+                    pred_idx = int(np.argmax(probs))
+                    confidence = float(probs[pred_idx])
+                    threat_class = self.classes[pred_idx] if pred_idx < len(self.classes) else "Safe"
+
+                    sig_behaviors = torch.sigmoid(behavior_logits).cpu().numpy()[0]
+                    detected_bhs = [self.behavior_cols[i] for i, val in enumerate(sig_behaviors) if val > 0.45]
+
+                return {
+                    "threat_class": threat_class,
+                    "confidence": confidence,
+                    "behaviors": detected_bhs
+                }
+            except Exception as e:
+                print(f"PyTorch inference fallback: {e}")
 
         return heuristic_res
 

@@ -1,5 +1,6 @@
 from typing import Dict, Any, List
 from shared.contexts.execution_state import ExecutionState
+from raic.decision._extract import extract_confidence
 
 class ConsensusEngine:
     """
@@ -9,8 +10,9 @@ class ConsensusEngine:
     def determine_consensus(self, state: ExecutionState) -> Dict[str, Any]:
         confidences = []
         for res in state.ai_results.values():
-            if isinstance(res, dict) and "confidence" in res:
-                confidences.append(res["confidence"])
+            conf = extract_confidence(res)
+            if conf is not None:
+                confidences.append(conf)
         
         if not confidences:
             return {"consensus_reached": False, "average_confidence": 0.0}

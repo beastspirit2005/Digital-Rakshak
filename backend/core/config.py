@@ -1,4 +1,6 @@
 import os
+import secrets
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
@@ -15,7 +17,7 @@ class Settings(BaseSettings):
     # Auth
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     
     # AI & Google Identity
     GROQ_API_KEY: Optional[str] = None
@@ -55,10 +57,19 @@ class Settings(BaseSettings):
     RAZORPAY_WEBHOOK_SECRET: Optional[str] = None
 
     # Outbox Scheduler & Hardening (V2.4)
-    CRON_SECRET: str = "dr_cron_secret_v24_hardened"
+    CRON_SECRET: Optional[str] = None
+    EVIDENCE_CHECKPOINT_SIGNING_KEY: Optional[str] = None
     OUTBOX_BATCH_SIZE: int = 10
     OUTBOX_LEASE_SECONDS: int = 30
     OUTBOX_TIMEOUT_BUDGET_SECONDS: int = 25
+
+    # Guardian Hybrid Control Plane Bridge & BFF Proxy
+    GUARDIAN_BRIDGE_MODE: str = "legacy"  # legacy | shadow | proxy
+    GUARDIAN_SERVICE_URL: Optional[str] = None
+    GUARDIAN_SERVICE_KEY_ID: str = "v1"
+    GUARDIAN_SERVICE_SECRETS: Optional[str] = None
+    GUARDIAN_CERTIFIED: bool = False
+    GUARDIAN_REMOTE_ACTIONS_ENABLED: bool = False
 
     # Observability & Monitoring (V2.4)
     SENTRY_DSN: Optional[str] = None
@@ -79,5 +90,17 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _ensure_non_prod_ephemeral_cron_secret(self) -> "Settings":
+        """
+        Never ship a static default CRON_SECRET in source control.
+        Production requires an explicit CRON_SECRET (>=16 chars) from the environment.
+        Local development/test generates an ephemeral per-process secret if unset.
+        """
+        is_prod = self.ENVIRONMENT == "production" or os.environ.get("VERCEL") == "1"
+        if not is_prod and not self.CRON_SECRET:
+            self.CRON_SECRET = secrets.token_urlsafe(32)
+        return self
 
 settings = Settings()

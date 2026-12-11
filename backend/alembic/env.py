@@ -9,6 +9,10 @@ from alembic import context
 from core.config import settings as app_settings
 from infrastructure.db.session import Base
 from domain.models import *  # Import all models to register with Base.metadata
+try:
+    import guardian.models
+except ImportError:
+    pass
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

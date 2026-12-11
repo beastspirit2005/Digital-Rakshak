@@ -1,5 +1,6 @@
 from typing import Dict, Any, List
 from shared.contexts.execution_state import ExecutionState
+from raic.decision._extract import extract_confidence
 
 class EvidenceFusion:
     """
@@ -9,6 +10,7 @@ class EvidenceFusion:
         # Merge individual AI results into a single view
         fused_features = {}
         for agent, result in state.ai_results.items():
-            if isinstance(result, dict) and "confidence" in result:
-                fused_features[f"{agent}_confidence"] = result["confidence"]
+            conf = extract_confidence(result)
+            if conf is not None:
+                fused_features[f"{agent}_confidence"] = conf
         return fused_features

@@ -335,3 +335,80 @@ class BankRegistryService:
         query = query.order_by(BankRegistry.bank_name.asc())
         res = await db.execute(query)
         return list(res.scalars().all())
+
+    @classmethod
+    def resolve_psp_or_ifsc_offline(
+        cls,
+        *,
+        ifsc: Optional[str] = None,
+        vpa: Optional[str] = None,
+        name_hint: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Deterministically resolves institution / PSP metadata using the canonical
+        INITIAL_VERIFIED_BANKS and VPA_HANDLE_TO_BANK_CODE maps without opening
+        additional database sessions during parallel agent tasks.
+        """
+        by_code = {b["bank_code"]: b for b in INITIAL_VERIFIED_BANKS}
+        by_ifsc = {b["ifsc_prefix"]: b for b in INITIAL_VERIFIED_BANKS}
+
+        if ifsc and len(ifsc.strip()) >= 4:
+            prefix = ifsc.strip().upper()[:4]
+            bank = by_ifsc.get(prefix) or by_code.get(prefix)
+            if bank:
+                return {
+                    "bank_code": bank["bank_code"],
+                    "bank_name": bank["bank_name"],
+                    "rbi_code": bank.get("rbi_code"),
+                    "nodal_email": bank.get("nodal_email"),
+                    "supported_rails": bank.get("supported_rails", []),
+                    "resolution_source": "IFSC",
+                    "resolution_type": "CONFIRMED_ACCOUNT_BANK",
+                    "is_account_bank_confirmed": True,
+                    "confidence": 0.95,
+                    "notes": "Confirmed via IFSC prefix.",
+                }
+
+        if vpa and "@" in vpa:
+            handle = vpa.strip().lower().split("@")[-1]
+            bank_code = VPA_HANDLE_TO_BANK_CODE.get(handle)
+            bank = by_code.get(bank_code) if bank_code else None
+            if bank:
+                return {
+                    "bank_code": bank["bank_code"],
+                    "bank_name": bank["bank_name"],
+                    "rbi_code": bank.get("rbi_code"),
+                    "nodal_email": bank.get("nodal_email"),
+                    "supported_rails": bank.get("supported_rails", []),
+                    "resolution_source": "VPA_HANDLE",
+                    "resolution_type": "CANDIDATE_PSP_ROUTING",
+                    "is_account_bank_confirmed": False,
+                    "confidence": 0.60,
+                    "notes": f"VPA handle '@{handle}' identifies PSP routing bank; underlying account bank remains candidate.",
+                }
+
+        if name_hint:
+            bank = by_code.get(name_hint.strip().upper())
+            if bank:
+                return {
+                    "bank_code": bank["bank_code"],
+                    "bank_name": bank["bank_name"],
+                    "rbi_code": bank.get("rbi_code"),
+                    "nodal_email": bank.get("nodal_email"),
+                    "supported_rails": bank.get("supported_rails", []),
+                    "resolution_source": "NAME_HINT",
+                    "resolution_type": "CANDIDATE_PSP_ROUTING",
+                    "is_account_bank_confirmed": False,
+                    "confidence": 0.55,
+                    "notes": "Resolved from narrative bank keyword; unconfirmed.",
+                }
+
+        return {
+            "bank_code": None,
+            "bank_name": None,
+            "resolution_source": "UNRESOLVED",
+            "resolution_type": "CANDIDATE_PSP_ROUTING",
+            "is_account_bank_confirmed": False,
+            "confidence": 0.0,
+            "notes": "Insufficient IFSC, VPA handle, or bank hint to resolve institution.",
+        }

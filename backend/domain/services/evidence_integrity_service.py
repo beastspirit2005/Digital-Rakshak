@@ -1,8 +1,8 @@
-import uuid
-import json
+import os
 import hmac
 import hashlib
 import logging
+import secrets
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List, Tuple
 
@@ -18,12 +18,17 @@ from domain.models.bank import (
 from domain.models.case import Case
 from domain.models.user import User
 
+import uuid
+import json
+from core.config import settings
+
 logger = logging.getLogger(__name__)
 
 GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000"
 CURRENT_CANONICAL_SCHEMA_VERSION = "DR-EVIDENCE-V2.3"
-DEFAULT_SIGNING_KEY = "dr_institutional_checkpoint_master_key_2026"
 DEFAULT_KEY_ID = "KEY-V1"
+_LEGACY_WEAK_CHECKPOINT_KEYS = {"dr_institutional_checkpoint_master_key_2026"}
+_EPHEMERAL_DEV_SIGNING_KEY: Optional[str] = None
 
 
 class EvidenceIntegrityService:
@@ -216,15 +221,49 @@ class EvidenceIntegrityService:
         }
 
     @classmethod
+    def _resolve_signing_key(cls, secret_key: Optional[str] = None) -> str:
+        """
+        Resolves the HMAC signing key for evidence checkpoints.
+        Production MUST provide a strong secret via EVIDENCE_CHECKPOINT_SIGNING_KEY (>=32 chars);
+        known legacy static defaults are rejected. Local dev/test uses a per-process ephemeral key
+        when unset so no hardcoded key resides in source control.
+        """
+        global _EPHEMERAL_DEV_SIGNING_KEY
+        candidate = (
+            secret_key
+            or getattr(settings, "EVIDENCE_CHECKPOINT_SIGNING_KEY", None)
+            or os.getenv("EVIDENCE_CHECKPOINT_SIGNING_KEY")
+        )
+        is_prod = getattr(settings, "ENVIRONMENT", "development") == "production" or os.getenv("VERCEL") == "1"
+
+        if is_prod:
+            if (
+                not candidate
+                or candidate in _LEGACY_WEAK_CHECKPOINT_KEYS
+                or len(candidate.strip()) < 32
+            ):
+                raise RuntimeError(
+                    "EVIDENCE_CHECKPOINT_SIGNING_KEY (>=32 chars, non-default) must be configured in production."
+                )
+            return candidate
+
+        if not candidate or candidate in _LEGACY_WEAK_CHECKPOINT_KEYS:
+            if _EPHEMERAL_DEV_SIGNING_KEY is None:
+                _EPHEMERAL_DEV_SIGNING_KEY = secrets.token_hex(32)
+            return _EPHEMERAL_DEV_SIGNING_KEY
+        return candidate
+
+    @classmethod
     def sign_checkpoint_hash(
         cls,
         root_hash: str,
-        secret_key: str = DEFAULT_SIGNING_KEY,
+        secret_key: Optional[str] = None,
         key_id: str = DEFAULT_KEY_ID
     ) -> str:
         """Generates digital HMAC-SHA256 signature for a checkpoint root hash."""
+        resolved_key = cls._resolve_signing_key(secret_key)
         message = f"{key_id}:{root_hash}".encode('utf-8')
-        return hmac.new(secret_key.encode('utf-8'), message, hashlib.sha256).hexdigest()
+        return hmac.new(resolved_key.encode('utf-8'), message, hashlib.sha256).hexdigest()
 
     @classmethod
     def verify_checkpoint_signature(
@@ -232,7 +271,7 @@ class EvidenceIntegrityService:
         root_hash: str,
         signature: str,
         key_id: str = DEFAULT_KEY_ID,
-        secret_key: str = DEFAULT_SIGNING_KEY
+        secret_key: Optional[str] = None
     ) -> bool:
         """Verifies checkpoint signature against registered key using constant-time comparison."""
         expected = cls.sign_checkpoint_hash(root_hash=root_hash, secret_key=secret_key, key_id=key_id)
@@ -244,7 +283,7 @@ class EvidenceIntegrityService:
         db: AsyncSession,
         case_id: uuid.UUID,
         key_id: str = DEFAULT_KEY_ID,
-        secret_key: str = DEFAULT_SIGNING_KEY
+        secret_key: Optional[str] = None
     ) -> EvidenceCheckpoint:
         """
         Creates and persists a signed cryptographic checkpoint covering all lifecycle events to date.

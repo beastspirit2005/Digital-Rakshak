@@ -63,3 +63,33 @@ from domain.models.bank import (
     TransactionVerificationStatus,
     BankResponseActionType,
 )
+
+# Phase 2 Agent, Swarm, Task & Generic Outbox models
+from domain.models.registry import (
+    AgentDefinition,
+    AgentVersion,
+    AgentCapability,
+    AgentDeployment,
+    AgentHealthRecord,
+    SwarmDefinition,
+    SwarmVersion,
+    SwarmMembership,
+    SwarmDeployment,
+    SwarmHealthRecord,
+    InvestigationPlan,
+    InvestigationTask,
+    AgentExecution,
+    AgentFinding,
+    EvidenceReference,
+    InvestigationReport,
+    PlatformOutboxEvent,
+)
+
+# Phase 7 DR-DAE Defensive Deception models
+from domain.models.deception import (
+    DeceptionEnvironment,
+    DeceptionResource,
+    DeceptionInteraction,
+    DeceptionIncident,
+    ThreatIndicator,
+)
