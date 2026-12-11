@@ -172,3 +172,14 @@ Any modification of an event's payload, timestamp, or sequence breaks subsequent
 | `/api/v1/guardian/recovery/{id}/reject` | `POST` | Admin | Reject pending plan with mandatory reason |
 | `/api/v1/guardian/metrics` | `GET` | Admin | Query time-series telemetry metrics |
 | `/api/v1/guardian/cron/observe` | `POST` | Cron Secret | External/Serverless scheduled observation trigger |
+
+---
+
+## 8. Isolated Standalone Service (`services/guardian/`) & Rollback Cutover
+
+The standalone Guardian supervisory control plane (`guardian_app`) resides under `services/guardian/` in the `DigitalRakshak` repository while preserving complete logical, persistence, and runtime separation from `backend/`:
+
+- **Code & Transport Isolation:** `services/guardian/guardian_app/` imports zero modules from `backend/`. Production communication crosses strictly over signed HMAC-SHA256 HTTP contracts (`/v1/internal/guardian/telemetry/platform`, `/v1/internal/guardian/telemetry/swarms`, `/v1/internal/guardian/telemetry/deception`, and `GUARDIAN_BRIDGE_MODE=proxy` via `backend/api/v1/guardian_proxy.py`).
+- **Database & Cache Isolation:** `services/guardian/alembic/` (`0001_initial_guardian_schema`, `0002_swarm_supervision_tables`) targets a dedicated PostgreSQL (`GUARDIAN_DATABASE_URL`, Docker port `5455`) and Redis (`GUARDIAN_REDIS_URL`, Docker port `6380`) stack configured in `services/guardian/docker-compose.yml`.
+- **Certification Gate:** The standalone control plane stays locked at **L0 Observe** until Phase 0.5A certification (`GUARDIAN_CERTIFIED=true`).
+- **Rollback Safety:** Legacy `backend/guardian/` and `backend/runtime/guardian_daemon.py` remain preserved so `GUARDIAN_BRIDGE_MODE=legacy` serves as an immediate fallback during staged cutover.

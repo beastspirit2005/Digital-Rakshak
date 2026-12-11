@@ -357,13 +357,21 @@ async def test_stage4_shadow_bridge_telemetry_and_standalone_sentinel():
     bridge_src = inspect.getsource(bridge_mod)
     assert "from guardian." not in bridge_src
 
-    guardian_repo = Path(r"C:\Users\Lenovo\Desktop\digital-rakshak-guardian")
-    try:
-        repo_accessible = (guardian_repo / "guardian_app" / "config.py").is_file()
-    except PermissionError:
-        repo_accessible = False
-    if not repo_accessible:
-        pytest.skip("Standalone digital-rakshak-guardian sibling directory inaccessible in restricted sandbox")
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates = [
+        repo_root / "services" / "guardian",
+        Path(r"C:\Users\Lenovo\Desktop\digital-rakshak-guardian"),
+    ]
+    guardian_repo = None
+    for cand in candidates:
+        try:
+            if (cand / "guardian_app" / "config.py").is_file():
+                guardian_repo = cand
+                break
+        except PermissionError:
+            continue
+    if guardian_repo is None:
+        pytest.skip("Guardian service directory inaccessible in current environment")
 
     if str(guardian_repo) not in sys.path:
         sys.path.insert(0, str(guardian_repo))

@@ -231,15 +231,24 @@ async def test_cross_repo_hmac_contract_between_bff_and_standalone_guardian():
     Stage 3-4 Contract Test: Exercises DigitalRakshak BFF Proxy -> Standalone Guardian FastAPI
     over real ASGI transport with HMAC-SHA256 + timestamp + nonce verification.
     """
-    guardian_repo = Path(r"C:\Users\Lenovo\Desktop\digital-rakshak-guardian")
-    try:
-        exists = (guardian_repo / "guardian_app" / "config.py").is_file()
-    except PermissionError:
-        exists = False
-    if not exists:
-        pytest.skip("Standalone digital-rakshak-guardian sibling repository not accessible in sandbox")
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates = [
+        repo_root / "services" / "guardian",
+        Path(r"C:\Users\Lenovo\Desktop\digital-rakshak-guardian"),
+    ]
+    guardian_repo = None
+    for cand in candidates:
+        try:
+            if (cand / "guardian_app" / "config.py").is_file():
+                guardian_repo = cand
+                break
+        except PermissionError:
+            continue
+    if guardian_repo is None:
+        pytest.skip("Guardian service directory not accessible in current environment")
 
-    sys.path.insert(0, str(guardian_repo))
+    if str(guardian_repo) not in sys.path:
+        sys.path.insert(0, str(guardian_repo))
     from guardian_app.config import guardian_settings as standalone_settings
     from guardian_app.db.session import get_db as standalone_get_db
     from guardian_app.main import app as standalone_app
