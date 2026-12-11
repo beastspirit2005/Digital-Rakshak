@@ -434,7 +434,8 @@ class RegistryService:
             ).scalar_one_or_none()
 
             member_keys = [m[0] for m in s_spec["members"]]
-            if swarm is None:
+            is_new_swarm = swarm is None
+            if is_new_swarm:
                 swarm = SwarmDefinition(
                     swarm_key=s_spec["swarm_key"],
                     name=s_spec["name"],
@@ -474,7 +475,7 @@ class RegistryService:
                 ))
                 swarms_upserted += 1
 
-            existing_member_ids = {m.agent_id for m in getattr(swarm, "memberships", []) or []}
+            existing_member_ids = set() if is_new_swarm else {m.agent_id for m in (swarm.memberships or [])}
             for agent_key, role_in_swarm, is_required, priority_order in s_spec["members"]:
                 member_agent = agent_by_key.get(agent_key)
                 if member_agent and member_agent.id not in existing_member_ids:
