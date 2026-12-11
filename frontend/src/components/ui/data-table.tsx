@@ -47,7 +47,7 @@ export function DataTable<T>({
                 <th
                   key={col.key}
                   className={cn(
-                    "px-6 py-3 text-xs font-bold uppercase tracking-[0.12em]",
+                    "px-4 py-2.5 text-[11px] font-semibold text-ink-2 uppercase tracking-wider",
                     col.align === "right" && "text-right"
                   )}
                 >
@@ -62,17 +62,17 @@ export function DataTable<T>({
                 key={rowKey(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={cn(
-                  "transition-colors duration-150",
-                  onRowClick && "cursor-pointer hover:bg-accent/[0.03] active:bg-accent/[0.05]"
+                  "transition-colors duration-100",
+                  onRowClick && "cursor-pointer hover:bg-surface-2/60 active:bg-surface-3/50"
                 )}
               >
                 {columns.map((col) => (
                   <td
                     key={col.key}
                     className={cn(
-                      "px-6 py-4.5 text-ink-2 font-medium",
-                      col.align === "right" && "text-right",
-                      col.key.toLowerCase().includes("id") && "font-mono text-xs font-semibold text-ink"
+                      "px-4 py-3 text-ink-2 text-sm",
+                      col.align === "right" && "text-right tabular-nums",
+                      col.key.toLowerCase().includes("id") && "font-mono text-xs font-medium text-ink"
                     )}
                   >
                     {col.render(row)}

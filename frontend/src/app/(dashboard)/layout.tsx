@@ -65,6 +65,7 @@ const adminNavSections: NavSection[] = [
     label: "Tactical Operations",
     items: [
       { name: "Command center", short: "Command", href: "/admin/command-center", icon: Siren },
+      { name: "Rakshak Guardian", short: "Guardian", href: "/admin/guardian", icon: ShieldCheck },
       { name: "Nationwide surveillance", short: "Surveillance", href: "/admin/victims-map", icon: MapPin },
       { name: "Universal case tracker", short: "Tracker", href: "/admin/tracker", icon: Activity },
       { name: "Incident register", short: "Incidents", href: "/admin/reports", icon: FileText },

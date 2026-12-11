@@ -123,7 +123,7 @@ export default function AccountSettingsPage() {
           }
         }
       } catch (err) {
-        console.error("Failed to load profile", err);
+        console.warn("Failed to load profile", err);
       } finally {
         setLoading(false);
       }

@@ -53,8 +53,7 @@ export default function CommandCenterDashboard() {
   const [, setClusters] = useState<SpatialCluster[]>([]);
   const [selectedCity, setSelectedCity] = useState<string | null>("Delhi NCR");
   const [, setLoadingClusters] = useState<boolean>(true);
-  const [simulatingEvent, setSimulatingEvent] = useState<boolean>(false);
-  const [simulationMsg, setSimulationMsg] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [campaigns, setCampaigns] = useState<CampaignSyndicate[]>([]);
   const [cityCoordinates, setCityCoordinates] = useState<Record<string, { lat: number; lng: number; cases: number; threat: number; code: string; loss: string }>>({});
   const [aiModels, setAiModels] = useState<any[]>([]);
@@ -88,7 +87,7 @@ export default function CommandCenterDashboard() {
         }
       }
     } catch (err) {
-      console.error("Failed to fetch command center data:", err);
+      console.warn("Failed to fetch command center data:", err);
     }
   };
 
@@ -127,56 +126,18 @@ export default function CommandCenterDashboard() {
         }
       }
     } catch (err) {
-      console.error("Failed to load AI telemetry:", err);
+      console.warn("Failed to load AI telemetry:", err);
     }
   };
 
-  const triggerLiveSimulatedEvent = async () => {
-    setSimulatingEvent(true);
-    setSimulationMsg("Broadcasting live telemetry pulse...");
-    try {
-      const token = localStorage.getItem("token") || localStorage.getItem("access_token") || "";
-      const agents = ["ThreatAnalysisAgent", "BehaviourAgent", "CampaignAgent", "DecisionCore", "VisionAgent"];
-      const randomAgent = agents[Math.floor(Math.random() * agents.length)];
-      const randomScore = Number((0.85 + Math.random() * 0.14).toFixed(2));
-
-      const res = await fetch(
-        `${apiBase}/stream/emit?event_type=agent_execution&case_id=SIM-${Math.floor(1000 + Math.random() * 9000)}&agent=${randomAgent}&status_msg=SYNDICATE_THREAT_CORRELATED&execution_ms=138&confidence=${randomScore}`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-      if (res.ok) {
-        setStats((prev) => ({ ...prev, active_cases: prev.active_cases + 1 }));
-        setSimulationMsg(`Broadcasted ${randomAgent} telemetry pulse across India SSE streams!`);
-      }
-    } catch (err) {
-      console.error("Simulation failed:", err);
-      setSimulationMsg("Check API connection.");
-    } finally {
-      setTimeout(() => setSimulatingEvent(false), 2500);
-    }
-  };
-
-  const executeMassTakedown = async (syndCode: string) => {
-    setSimulationMsg(`Executing mass automated takedown & bank freeze for ${syndCode}...`);
-    try {
-      const token = localStorage.getItem("token") || localStorage.getItem("access_token") || "";
-      await fetch(`${apiBase}/mock-apis/npci/freeze-upi`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          target_id: syndCode,
-          reason: `Mass Takedown Order for syndicate ${syndCode}`
-        })
-      });
-      setStats((prev) => ({ ...prev, takedowns_executed: prev.takedowns_executed + 1 }));
-      setSimulationMsg(`SUCCESS: All associated entities under ${syndCode} flagged for takedown.`);
-    } catch (err) {
-      console.error("Takedown failed:", err);
-      setSimulationMsg(`FAILED: Could not execute takedown for ${syndCode}.`);
-    }
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await Promise.allSettled([
+      fetchCommandCenterData(),
+      fetchSpatialClusters(),
+      fetchAiTelemetry(),
+    ]);
+    setRefreshing(false);
   };
 
   useEffect(() => {
@@ -191,7 +152,7 @@ export default function CommandCenterDashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  const gpuLoad = (stats as any).cpu_utilization ?? Math.min(100, 50 + stats.active_cases * 2.1);
+  const gpuLoad = (stats as any).cpu_utilization ?? 0;
 
   return (
     <div className="space-y-6 pt-2">
@@ -201,12 +162,16 @@ export default function CommandCenterDashboard() {
           sub="RAIC v2.1 national threat feed — live spatial clusters, syndicate tracking, and AI infrastructure health."
           actions={
             <>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center gap-1">
-                <Radio className="w-3 h-3 animate-ping" /> National Threat Level: ELEVATED (ORANGE)
+              <span className="px-2.5 py-1 rounded text-xs font-mono font-medium bg-surface-2 text-ink-2 border border-line flex items-center gap-1.5">
+                <Server className="w-3.5 h-3.5 text-accent" /> Telemetry: Connected
               </span>
-              <Button variant="primary" size="md" onClick={triggerLiveSimulatedEvent} loading={simulatingEvent}>
-                {!simulatingEvent && <Play className="w-4 h-4" />}
-                Broadcast telemetry pulse
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={handleRefresh}
+                loading={refreshing}
+              >
+                <RefreshCw className="w-4 h-4" /> Refresh
               </Button>
               <Link href="/workbench/map">
                 <Button variant="secondary" size="md">
@@ -217,22 +182,6 @@ export default function CommandCenterDashboard() {
           }
         />
       </Rise>
-
-      <AnimatePresence>
-        {simulationMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className="p-3.5 rounded-card bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-mono flex items-center justify-between"
-          >
-            <span className="flex items-center gap-2 font-bold">
-              <Zap className="w-4 h-4 text-emerald-400" /> {simulationMsg}
-            </span>
-            <button onClick={() => setSimulationMsg(null)} className="text-ink-3 hover:text-ink cursor-pointer"><X className="w-4 h-4" /></button>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* KPI row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -416,9 +365,11 @@ export default function CommandCenterDashboard() {
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-line/10">
                     <span className="text-[11px] text-ink-3">{synd.linked_cases} active cases linked</span>
-                    <Button variant="danger" size="sm" onClick={() => executeMassTakedown(synd.code)}>
-                      <Zap className="w-3.5 h-3.5" /> Execute Multi-Bank Freeze
-                    </Button>
+                    <Link href="/banker">
+                      <Button variant="secondary" size="sm">
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-500" /> Statutory Nodal Review
+                      </Button>
+                    </Link>
                   </div>
                 </div>
               ))}
@@ -502,19 +453,21 @@ export default function CommandCenterDashboard() {
 
             <div className="p-4 rounded-control bg-surface-2/40 border border-line/10 space-y-2">
               <div className="flex items-center justify-between text-ink-2 text-xs">
-                <span>National GPU Cluster Utilization</span>
-                <span className="text-emerald-400 font-bold tabular">{gpuLoad.toFixed(1)}%</span>
+                <span>AI Inference Engine Utilization</span>
+                <span className="text-ink font-semibold tabular">
+                  {gpuLoad > 0 ? `${gpuLoad.toFixed(1)}%` : "Operating (Dynamic Serverless)"}
+                </span>
               </div>
-              <div className="w-full h-2.5 rounded-full bg-surface-3/50 overflow-hidden">
+              <div className="w-full h-2 rounded-full bg-surface-3/50 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-500 transition-all duration-1000"
-                  style={{ width: `${gpuLoad}%` }}
+                  className="h-full bg-accent transition-all duration-500"
+                  style={{ width: `${Math.max(5, Math.min(100, gpuLoad))}%` }}
                 />
               </div>
               <div className="flex justify-between text-[10px] text-ink-3 pt-1">
-                <span>0% Idle</span>
-                <span>Optimal AI Load Threshold (80%)</span>
-                <span>100% Saturation</span>
+                <span>Standby</span>
+                <span>Operating Envelope (&lt;85%)</span>
+                <span>Peak Capacity</span>
               </div>
             </div>
           </Card>

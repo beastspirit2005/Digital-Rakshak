@@ -3,10 +3,9 @@
 import { api } from "@/lib/api";
 
 import { useState, useEffect } from "react";
-import { CheckCircle2, Search, Users, Siren } from "lucide-react";
+import { CheckCircle2, Search, Users, RefreshCw } from "lucide-react";
 import axios from "axios";
 import { useAuthStore } from "@/lib/auth-store";
-import { useRouter } from "next/navigation";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatBlock } from "@/components/ui/stat";
@@ -34,9 +33,7 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [isSimulating, setIsSimulating] = useState(false);
   const { token } = useAuthStore();
-  const router = useRouter();
 
   const fetchUsers = async () => {
   if (!token) return;
@@ -99,34 +96,6 @@ useEffect(() => {
     );
   } finally {
     setApprovingId(null);
-  }
-};
-
-  const handleSimulateAttack = async () => {
-  if (!token) return;
-
-  setIsSimulating(true);
-  setError("");
-
-  try {
-    await axios.post(
-      api("/cases/simulate-attack"),
-      {}
-    );
-
-    router.push("/workbench/map");
-  } catch (err: any) {
-    console.error(
-      "Failed to simulate attack:",
-      err
-    );
-
-    setError(
-      err.response?.data?.detail ||
-        "The simulation couldn't be started."
-    );
-  } finally {
-    setIsSimulating(false);
   }
 };
 
@@ -199,12 +168,12 @@ useEffect(() => {
     <div className="space-y-6 pt-2">
       <Rise>
         <PageHeader
-          title="Admin"
-          sub="Users, approvals, and platform controls."
+          title="User Administration"
+          sub="Role assignments, credential approvals, and user directory management."
           actions={
-            <Button variant="danger" loading={isSimulating} onClick={handleSimulateAttack}>
-              <Siren className="w-4 h-4" />
-              {isSimulating ? "Injecting threats…" : "Simulate attack wave"}
+            <Button variant="secondary" size="md" onClick={fetchUsers} loading={loading}>
+              <RefreshCw className="w-4 h-4" />
+              Refresh Directory
             </Button>
           }
         />

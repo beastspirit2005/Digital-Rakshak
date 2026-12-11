@@ -28,10 +28,17 @@ export function NationalAlertTicker() {
 
   useEffect(() => {
     setMounted(true);
-    fetch(api("/cases/alerts"))
-      .then((res) => res.json())
-      .then((data) => {
-        if (data && Array.isArray(data)) {
+    const controller = new AbortController();
+
+    const loadAlerts = async () => {
+      try {
+        const res = await fetch(api("/cases/alerts"), {
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
           const liveAlerts = data.map((alert: any, idx: number) => (
             <span key={`live-${idx}`} className="text-[#EF4444] font-bold">
               {alert.text}
@@ -39,8 +46,16 @@ export function NationalAlertTicker() {
           ));
           setAlertItems((prev) => [...liveAlerts, ...prev]);
         }
-      })
-      .catch((err) => console.error("Failed to fetch live alerts", err));
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          // Keep static statutory advisories active if endpoint is initializing
+          console.debug("[NationalAlertTicker] Live alerts currently unreachable; displaying static advisories.");
+        }
+      }
+    };
+
+    loadAlerts();
+    return () => controller.abort();
   }, []);
 
   if (!mounted) return null;
@@ -67,14 +82,12 @@ export function NationalAlertTicker() {
       `}} />
 
       {/* MOBILE SCREEN LAYOUT */}
-      <div className="md:hidden w-full flex items-center justify-center py-3 px-4 relative z-10">
-        <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#E7EEF3]">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00D9A3] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00D9A3]"></span>
-          </span>
-          <span className="tracking-wide">
-            <PhoneCall className="w-4 h-4 text-amber-400 inline mr-1.5 animate-pulse" />National Cyber Helpline <span className="text-[#F59E0B] font-extrabold">1930</span>
+      <div className="md:hidden w-full flex items-center justify-center py-2.5 px-4 relative z-10">
+        <div className="flex items-center gap-2 text-xs font-mono font-semibold text-slate-200">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
+          <span className="tracking-wide flex items-center gap-1.5">
+            <PhoneCall className="w-3.5 h-3.5 text-amber-400" />
+            National Cyber Helpline: <span className="text-amber-400 font-bold">1930</span>
           </span>
         </div>
       </div>
@@ -82,14 +95,11 @@ export function NationalAlertTicker() {
       {/* DESKTOP SCREEN LAYOUT */}
       <div className="hidden md:flex items-center w-full relative z-10">
         
-        {/* Fixed LIVE Badge status */}
-        <div className="flex items-center gap-2 px-5 py-3 bg-[#0C151B] border-r border-[#253540]/50 shrink-0 z-20 shadow-[4px_0_12px_rgba(0,0,0,0.5)]">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00D9A3] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00D9A3]"></span>
-          </span>
-          <span className="text-[10px] uppercase tracking-widest font-extrabold text-[#E7EEF3] font-mono whitespace-nowrap">
-            National Cyber Alert
+        {/* Fixed Alert Badge status */}
+        <div className="flex items-center gap-2 px-4 py-2.5 bg-[#0c151b] border-r border-white/10 shrink-0 z-20">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
+          <span className="text-[10px] uppercase tracking-wider font-bold text-slate-200 font-mono whitespace-nowrap">
+            National Advisory Feed
           </span>
         </div>
 

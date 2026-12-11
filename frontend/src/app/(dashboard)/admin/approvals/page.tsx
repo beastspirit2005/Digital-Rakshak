@@ -132,15 +132,11 @@ setCasesQueue(data);
 
 }
 
-catch(err){
-
-console.error(err);
-
-setCasesQueue([]);
-
-}
-
-};
+    catch (err) {
+      console.warn("Failed to fetch cases queue:", err);
+      setCasesQueue([]);
+    }
+  };
   const fetchPendingUsers = async () => {
     try {
       setLoadingUsers(true);
@@ -152,9 +148,9 @@ setCasesQueue([]);
         setUsers(data);
       }
     } catch (err) {
-      console.error("Pending users load error:", err);
-setUsers([]);
-     } finally {
+      console.warn("Pending users load error:", err);
+      setUsers([]);
+    } finally {
       setLoadingUsers(false);
     }
   };

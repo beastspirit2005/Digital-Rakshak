@@ -46,7 +46,7 @@ export default function CounterfeitIntelligenceHubPage() {
     })
     .then(res => res.json())
     .then(data => setPlatformSettings(data))
-    .catch(err => console.error("Failed to load settings:", err));
+    .catch(err => console.warn("Failed to load settings:", err));
   }, [token]);
 
   const isOffline = platformSettings?.force_local_inference || platformSettings?.default_ai_mode === 'ollama';

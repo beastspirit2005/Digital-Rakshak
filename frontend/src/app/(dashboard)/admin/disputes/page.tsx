@@ -64,7 +64,7 @@ export default function AdminDisputesPage() {
         setDisputes(data.disputes || []);
       }
     } catch (err) {
-      console.error("Error loading disputes", err);
+      console.warn("Error loading disputes", err);
     } finally {
       setLoading(false);
     }
@@ -91,7 +91,7 @@ export default function AdminDisputesPage() {
         setDetailsData(data);
       }
     } catch (err) {
-      console.error("Error loading dispute details", err);
+      console.warn("Error loading dispute details", err);
     } finally {
       setLoadingDetails(false);
     }

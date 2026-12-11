@@ -151,7 +151,7 @@ export default function InvestigatorWorkspacePage() {
         setCocHistory((prev) => ({ ...prev, [evId]: historyData.chain_of_custody || [] }));
       }
     } catch (err) {
-      console.error("Failed to load CoC history:", err);
+      console.warn("Failed to load CoC history:", err);
     }
   };
 
@@ -169,7 +169,7 @@ export default function InvestigatorWorkspacePage() {
         fetchCocHistory(evId);
       }
     } catch (err) {
-      console.error("Verification check failed:", err);
+      console.warn("Verification check failed:", err);
     } finally {
       setVerifyingId(null);
     }

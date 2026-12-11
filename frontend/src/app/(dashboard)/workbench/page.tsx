@@ -133,27 +133,27 @@ if (token) fetchData();
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 p-4 md:p-6 space-y-6 font-sans">
+    <div className="min-h-screen bg-bg text-ink p-4 md:p-6 space-y-6 font-sans">
       {/* Top Title Bar & Status Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-line">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-950 to-emerald-600 text-white shadow-xl flex items-center justify-center border border-emerald-500/30">
-            <Activity className="w-7 h-7 text-emerald-100" />
+          <div className="w-10 h-10 rounded-control bg-accent/10 border border-accent/25 text-accent flex items-center justify-center shrink-0">
+            <Activity className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl md:text-3xl font-black font-mono tracking-tight text-slate-900 dark:text-white uppercase">
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-ink">
                 Investigator Workbench
               </h1>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 dark:border-emerald-500/40 flex items-center gap-1">
-                <Globe className="w-3 h-3" /> NATIONAL HUB
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase bg-surface-2 text-ink-2 border border-line flex items-center gap-1">
+                <Globe className="w-3 h-3 text-accent" /> National Hub
               </span>
             </div>
-            <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-              <span>   Cyber Threat Activity</span>
-              <span className="text-slate-300 dark:text-slate-600">•</span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                <Cpu className="w-3 h-3" /> Hardware: {telemetry}
+            <p className="text-xs text-ink-2 mt-0.5 flex items-center gap-2">
+              <span>Threat Activity Feed</span>
+              <span className="text-ink-3">•</span>
+              <span className="font-mono text-ink-2 flex items-center gap-1">
+                <Cpu className="w-3 h-3 text-accent" /> Hardware: {telemetry}
               </span>
             </p>
           </div>
@@ -162,36 +162,36 @@ if (token) fetchData();
         <div className="flex items-center gap-3">
           <Link
             href="/workbench/map"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-md dark:shadow-lg transition-all border border-emerald-200 dark:border-emerald-500/30"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-control text-xs font-medium bg-surface hover:bg-surface-2 text-ink shadow-xs border border-line transition-colors"
           >
-            <Globe className="w-4 h-4" /> Spatial Intelligence Map
+            <Globe className="w-4 h-4 text-accent" /> Spatial Map
           </Link>
           <Link
             href="/workbench/counterfeit"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-bold bg-rose-50 dark:bg-rose-950 hover:bg-rose-100 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-400 shadow-md dark:shadow-lg transition-all border border-rose-200 dark:border-rose-500/30"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-control text-xs font-medium bg-surface hover:bg-surface-2 text-ink shadow-xs border border-line transition-colors"
           >
-            <Siren className="w-4 h-4" /> Counterfeit Hub
+            <Siren className="w-4 h-4 text-rose-500" /> Counterfeit Hub
           </Link>
         </div>
       </div>
 
       {/* Urgent Admin Inquiry Alert Banner */}
       {nudgedCases.length > 0 && (
-        <div className="p-4 rounded-xl border border-rose-500/50 bg-gradient-to-r from-rose-500/20 via-rose-500/10 to-amber-500/10 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4 animate-in fade-in duration-300">
+        <div className="p-4 rounded-card border border-rose-500/30 bg-red-500/5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start md:items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-rose-600 text-white shadow-md animate-pulse shrink-0">
+            <div className="p-2 rounded-control bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 shrink-0">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-bold text-rose-600 dark:text-rose-400 font-mono tracking-wide flex items-center gap-1.5">
-                  ACTION REQUIRED: {nudgedCases.length} CASE INQUIRY{nudgedCases.length > 1 ? "IES" : ""} DISPATCHED
+                <h3 className="text-xs font-bold text-red-600 dark:text-red-400 font-mono tracking-wide">
+                  ACTION REQUIRED: {nudgedCases.length} CASE INQUIRY{nudgedCases.length > 1 ? "IES" : ""} PENDING
                 </h3>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-500 border border-rose-500/40">
-                  ADMIN SLA SUPERVISION
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
+                  Admin SLA Supervision
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+              <p className="text-xs text-ink-2 mt-1">
                 Platform Administrator requested expedited investigation remarks or evidentiary updates on priority assigned case(s).
               </p>
             </div>
@@ -199,9 +199,9 @@ if (token) fetchData();
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href={`/workbench/reports?case=${nudgedCases[0].case_number}&action=nudge`}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-md transition-all tracking-wide"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-control text-xs font-semibold bg-danger text-white hover:bg-danger/90 shadow-xs transition-colors"
             >
-              <BellRing className="w-4 h-4 animate-bounce" />
+              <BellRing className="w-4 h-4" />
               <span>Review Inquiry ({nudgedCases[0].case_number})</span>
               <ChevronRight className="w-4 h-4" />
             </Link>
@@ -210,57 +210,45 @@ if (token) fetchData();
       )}
 
       {/* Top KPI Metrics Matrix */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 font-mono">
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex items-center justify-between relative overflow-hidden group shadow-sm">
-          <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <div className="relative z-10">
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase block tracking-wider flex items-center gap-1">
-              <Terminal className="w-3 h-3 text-slate-400 dark:text-slate-500" /> Total Cases Ingested
-            </span>
-            <span className="text-2xl font-black text-slate-900 dark:text-white mt-1 block tabular-nums">{statsData.total_cases}</span>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 mt-1">
-              Real-time synchronization active
-            </span>
-          </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="p-4 rounded-card bg-surface border border-line shadow-xs">
+          <span className="text-xs text-ink-2 uppercase block tracking-wider font-mono">
+            Total Ingested
+          </span>
+          <span className="text-2xl font-bold text-ink mt-1 block tabular-nums">{statsData.total_cases}</span>
+          <span className="text-[11px] text-ink-3 mt-1 block">
+            Real-time synchronization
+          </span>
         </div>
 
-        <div className="p-4 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 flex items-center justify-between relative overflow-hidden group shadow-sm">
-          <div className="absolute inset-0 bg-gradient-to-r from-rose-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <div className="relative z-10">
-            <span className="text-[10px] text-rose-700 dark:text-rose-400/70 uppercase block tracking-wider flex items-center gap-1">
-              <AlertCircle className="w-3 h-3 text-rose-600 dark:text-rose-500" /> High Priority Threats
-            </span>
-            <span className="text-2xl font-black text-rose-900 dark:text-rose-100 mt-1 block tabular-nums">{statsData.high_priority}</span>
-            <span className="text-[10px] text-rose-600 dark:text-rose-400 flex items-center gap-1 mt-1">
-              Requires immediate action
-            </span>
-          </div>
+        <div className="p-4 rounded-card bg-surface border border-line shadow-xs">
+          <span className="text-xs text-red-600 dark:text-red-400 uppercase block tracking-wider font-mono">
+            High Priority Threats
+          </span>
+          <span className="text-2xl font-bold text-red-600 dark:text-red-400 mt-1 block tabular-nums">{statsData.high_priority}</span>
+          <span className="text-[11px] text-ink-3 mt-1 block">
+            Requires active triage
+          </span>
         </div>
 
-        <div className="p-4 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 flex items-center justify-between relative overflow-hidden group shadow-sm">
-          <div className="absolute inset-0 bg-gradient-to-r from-amber-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <div className="relative z-10">
-            <span className="text-[10px] text-amber-700 dark:text-amber-400/70 uppercase block tracking-wider flex items-center gap-1">
-              <ShieldAlert className="w-3 h-3 text-amber-600 dark:text-amber-500" /> Pending Investigation
-            </span>
-            <span className="text-2xl font-black text-amber-900 dark:text-amber-100 mt-1 block tabular-nums">{statsData.under_review}</span>
-            <span className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-1">
-              Queued for review
-            </span>
-          </div>
+        <div className="p-4 rounded-card bg-surface border border-line shadow-xs">
+          <span className="text-xs text-amber-600 dark:text-amber-400 uppercase block tracking-wider font-mono">
+            Pending Investigation
+          </span>
+          <span className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1 block tabular-nums">{statsData.under_review}</span>
+          <span className="text-[11px] text-ink-3 mt-1 block">
+            Queued for nodal review
+          </span>
         </div>
 
-        <div className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 flex items-center justify-between relative overflow-hidden group shadow-sm">
-          <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <div className="relative z-10">
-            <span className="text-[10px] text-emerald-700 dark:text-emerald-400/70 uppercase block tracking-wider flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-500" /> Successfully Resolved
-            </span>
-            <span className="text-2xl font-black text-emerald-950 dark:text-emerald-100 mt-1 block tabular-nums">{statsData.resolved_cases}</span>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 mt-1">
-              Cases closed
-            </span>
-          </div>
+        <div className="p-4 rounded-card bg-surface border border-line shadow-xs">
+          <span className="text-xs text-emerald-600 dark:text-emerald-400 uppercase block tracking-wider font-mono">
+            Successfully Resolved
+          </span>
+          <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 block tabular-nums">{statsData.resolved_cases}</span>
+          <span className="text-[11px] text-ink-3 mt-1 block">
+            Evidence dockets closed
+          </span>
         </div>
       </div>
 
@@ -371,85 +359,78 @@ if (token) fetchData();
       </div>
 
       {/* Recent Threat Reports Table */}
-      <div className="p-4 md:p-6 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 font-mono shadow-sm">
-        <div className="flex items-center justify-between mb-6 border-b border-slate-200 dark:border-slate-800 pb-4">
+      <div className="p-4 md:p-6 rounded-card bg-surface border border-line shadow-xs">
+        <div className="flex items-center justify-between mb-4 border-b border-line pb-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-widest flex items-center gap-2">
-              <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Active Intelligence Vault
+            <h2 className="text-sm font-bold text-ink uppercase tracking-wider flex items-center gap-2">
+              <FileText className="w-4 h-4 text-accent" /> Active Case Files
             </h2>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Recent unredacted cyber case files</p>
+            <p className="text-xs text-ink-2 mt-0.5">Recent evidentiary records under investigation</p>
           </div>
-          <Link href="/workbench/reports" className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 dark:hover:text-emerald-300 underline underline-offset-4 decoration-emerald-500/40">
+          <Link href="/workbench/reports" className="text-xs font-semibold text-accent hover:underline">
             View All Records
           </Link>
         </div>
         
         <div className="overflow-x-auto">
           {recentCases.length === 0 ? (
-            <div className="py-12 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500">
+            <div className="py-12 flex flex-col items-center justify-center text-ink-3">
               <FileText className="w-8 h-8 mb-3 opacity-20" />
               <p className="text-sm">No recent cases loaded into the vault.</p>
             </div>
           ) : (
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-              <thead className="bg-slate-100 dark:bg-slate-950/50 text-slate-500 uppercase tracking-wider">
+            <table className="w-full text-left text-xs text-ink">
+              <thead className="bg-surface-2 text-ink-2 uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3 font-semibold rounded-l-lg border-b border-slate-200 dark:border-slate-800">Case ID</th>
-                  <th className="px-4 py-3 font-semibold border-b border-slate-200 dark:border-slate-800">Attack Vector</th>
-                  <th className="px-4 py-3 font-semibold border-b border-slate-200 dark:border-slate-800">Jurisdiction</th>
-                  <th className="px-4 py-3 font-semibold border-b border-slate-200 dark:border-slate-800">Threat Priority</th>
-                  <th className="px-4 py-3 font-semibold rounded-r-lg border-b border-slate-200 dark:border-slate-800 text-right">Status</th>
+                  <th className="px-4 py-2.5 font-semibold border-b border-line">Case ID</th>
+                  <th className="px-4 py-2.5 font-semibold border-b border-line">Attack Vector</th>
+                  <th className="px-4 py-2.5 font-semibold border-b border-line">Jurisdiction</th>
+                  <th className="px-4 py-2.5 font-semibold border-b border-line">Threat Priority</th>
+                  <th className="px-4 py-2.5 font-semibold border-b border-line text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+              <tbody className="divide-y divide-line">
                 {recentCases.map((c) => (
                   <tr
                     key={c.id}
                     className={`transition-colors group ${
                       c.is_nudged
-                        ? "bg-rose-500/10 hover:bg-rose-500/15 border-l-2 border-rose-500"
-                        : "hover:bg-slate-100/50 dark:hover:bg-slate-800/30"
+                        ? "bg-red-500/5 hover:bg-red-500/10 border-l-2 border-red-500"
+                        : "hover:bg-surface-2/60"
                     }`}
                   >
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-3">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link 
                           href={c.is_nudged ? `/workbench/reports?case=${c.case_number}&action=nudge` : `/workbench/workspace/${c.case_number}`} 
-                          className={`font-bold flex items-center gap-2 ${
-                            c.is_nudged
-                              ? "text-rose-600 dark:text-rose-400 hover:text-rose-500"
-                              : "text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-300"
-                          }`}
+                          className="font-mono font-semibold text-accent hover:underline flex items-center gap-1.5"
                         >
-                          <Zap className="w-3 h-3 opacity-50" /> {c.case_number}
+                          <Zap className="w-3 h-3 opacity-60" /> {c.case_number}
                         </Link>
                         {c.is_nudged && (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.5 rounded-full bg-rose-600 text-white animate-pulse">
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
                             <BellRing className="w-2.5 h-2.5" /> Action Req
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-slate-500 dark:text-slate-400 capitalize">
+                    <td className="px-4 py-3 text-ink-2 capitalize">
                       {(c.scam_type_code || "Unknown").replace(/_/g, " ")}
                     </td>
-                    <td className="px-4 py-3.5 text-slate-500 dark:text-slate-400">
+                    <td className="px-4 py-3 text-ink-2">
                       {c.city ? `${c.city}${c.state ? `, ${c.state}` : ""}` : "Unknown"}
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
-                        c.priority.toLowerCase() === 'high' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20' :
+                        c.priority.toLowerCase() === 'high' || c.priority.toLowerCase() === 'critical' ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20' :
                         c.priority.toLowerCase() === 'medium' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' :
                         'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
                       }`}>
                         {c.priority}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider inline-block ${
-                        ['resolved', 'closed'].includes(c.status.toLowerCase()) ? 'text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800' :
-                        'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/20'
-                      }`}>
+                    <td className="px-4 py-3 text-right">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider inline-block bg-surface-2 text-ink-2 border border-line">
                         {c.status.replace(/_/g, " ")}
                       </span>
                     </td>

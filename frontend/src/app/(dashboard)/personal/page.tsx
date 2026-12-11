@@ -26,6 +26,7 @@ import {
   Mail, Check, X } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/auth-store";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -232,10 +233,23 @@ export default function PersonalProtectionPortal() {
       setScanHistory(updated);
       localStorage.setItem("dr_personal_scan_history", JSON.stringify(updated));
 
-      pushToast(
-        record.is_safe ? "success" : "danger",
-        record.reasons[0] || (record.is_safe ? "No malicious indicators found." : "Suspicious activity flagged.")
-      );
+      const indStatus = record.indicator_status || (record.is_safe ? "UNKNOWN_UNVERIFIED" : "KNOWN_MALICIOUS");
+      let toastTone: "success" | "warning" | "danger" = "warning";
+      let toastMsg = "No known malicious indicators detected in active databases.";
+      if (indStatus === "KNOWN_MALICIOUS") {
+        toastTone = "danger";
+        toastMsg = record.reasons[0] || "Known malicious indicator flagged.";
+      } else if (indStatus === "SUSPICIOUS") {
+        toastTone = "warning";
+        toastMsg = record.reasons[0] || "Suspicious indicator pattern detected.";
+      } else if (indStatus === "VERIFIED_LEGITIMATE") {
+        toastTone = "success";
+        toastMsg = "Entity verified against official registry.";
+      } else {
+        toastTone = "warning";
+        toastMsg = "No known malicious indicators detected in active databases.";
+      }
+      pushToast(toastTone, toastMsg);
 
     } catch (err: any) {
       const msg = err.response?.data?.detail || "Scan request could not be completed.";
@@ -648,7 +662,7 @@ export default function PersonalProtectionPortal() {
                 disabled={loading || (!inputValue && !qrFile)}
                 className="w-full h-11 text-sm font-medium"
               >
-                {loading ? "Analyzing against 1.2M+ Threat Patterns..." : "Check Safety Instantly"}
+                {loading ? "Analyzing Threat Indicators..." : "Verify Threat Status"}
               </Button>
             </form>
           </Card>
@@ -900,10 +914,15 @@ export default function PersonalProtectionPortal() {
                         <span>{item.timestamp}</span>
                       </div>
                     </div>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      item.is_safe ? "bg-emerald-500/10 text-emerald-500" : "bg-rose-500/10 text-rose-500"
-                    }`}>
-                      {item.risk_level}
+                    <span className={cn(
+                      "px-2 py-0.5 rounded text-[10px] font-bold uppercase",
+                      item.risk_level === "CRITICAL" || item.risk_level === "HIGH"
+                        ? "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+                        : item.risk_level === "MEDIUM"
+                        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                        : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                    )}>
+                      {item.risk_level || (item.is_safe ? "LOW" : "HIGH")}
                     </span>
                   </div>
                 ))}

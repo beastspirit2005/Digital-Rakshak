@@ -7,17 +7,17 @@ type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
   primary:
-    "bg-accent text-accent-ink hover:bg-accent-hover active:bg-accent-hover font-semibold shadow-md shadow-accent/15 border border-accent/25 hover:border-accent/40",
+    "bg-accent text-accent-ink hover:bg-accent-hover active:bg-accent-hover font-medium border border-accent-hover/30 shadow-xs",
   secondary:
-    "bg-surface-2 text-ink hover:bg-surface-3 active:bg-surface-3 border border-line/10 hover:border-line/25",
-  ghost: "text-ink-2 hover:bg-surface-3/40 hover:text-ink active:bg-surface-3",
-  danger: "bg-danger-tint text-danger hover:brightness-105 border border-danger/20 hover:border-danger/40",
+    "bg-surface text-ink hover:bg-surface-2 active:bg-surface-3 border border-line shadow-xs font-medium",
+  ghost: "text-ink-2 hover:bg-surface-2 hover:text-ink active:bg-surface-3 font-medium",
+  danger: "bg-danger text-white hover:bg-danger/90 active:bg-danger/95 border border-danger/80 shadow-xs font-medium",
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-8.5 px-3.5 text-xs gap-1.5 rounded-control",
-  md: "h-10 px-4.5 text-sm gap-2 rounded-control",
-  lg: "h-11.5 px-6 text-base gap-2 rounded-control",
+  sm: "h-8 px-3 text-xs gap-1.5 rounded-control",
+  md: "h-9 px-3.5 text-sm gap-2 rounded-control",
+  lg: "h-10 px-4 text-sm gap-2 rounded-control",
 };
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {

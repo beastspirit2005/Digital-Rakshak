@@ -73,7 +73,7 @@ export default function AdminInvestigatorConnectPage() {
         setCases(data.cases || []);
       }
     } catch (err) {
-      console.error("Failed to fetch queue", err);
+      console.warn("Failed to fetch queue", err);
     } finally {
       setLoading(false);
     }

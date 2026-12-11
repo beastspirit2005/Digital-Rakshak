@@ -129,31 +129,12 @@ export default function ReportPage() {
     );
   };
 
-  const simulateThoughtLogs = async () => {
-    const logs = [
-      "[SYSTEM] Initializing Rakshak Artificial Intelligence Core (RAIC)...",
-      "[ROUTER] Determining optimal inference engine based on payload...",
-      "[VISION AGENT] Pre-processing evidence and scanning for OCR data...",
-      "[THREAT AGENT] Running heuristic NLP models on text...",
-      "[THREAT AGENT] Correlating entities against National TPR database...",
-      "[FUSION AGENT] Synthesizing multi-modal data...",
-      "[FUSION AGENT] Calculating final Threat Confidence Score...",
-    ];
-
-    for (const log of logs) {
-      setBrainLogs((prev) => [...prev, log]);
-      await new Promise((resolve) => setTimeout(resolve, 400 + Math.random() * 500));
-    }
-  };
-
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setIsLoading(true);
     setShowBrain(true);
-    setBrainLogs([]);
+    setBrainLogs(["Encrypting and uploading evidence payload..."]);
     setError("");
-
-    const thoughtSimulation = simulateThoughtLogs();
 
     try {
       const formData = new FormData();
@@ -168,37 +149,30 @@ export default function ReportPage() {
       formData.append("report_type", reportType);
       if (file) formData.append("file", file);
 
+      setBrainLogs((prev) => [...prev, "Registering incident with national triage pipeline..."]);
+
       const response = await axios.post(api("/cases/submit"), formData, {
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "multipart/form-data",
         },
-        timeout: 55000, // 55s hard cap — Vercel hobby kills at 10s, pro at 60s
+        timeout: 55000,
       });
 
-      await thoughtSimulation;
-      setBrainLogs((prev) => [...prev, "[SUCCESS] Analysis complete. Returning verdict."]);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      setBrainLogs((prev) => [
+        ...prev,
+        "Incident docket created. Generating complaint acknowledgment receipt...",
+      ]);
 
       setSuccessData(response.data);
     } catch (err: any) {
-      await thoughtSimulation;
-
-      // The backend saves the case to Postgres BEFORE running AI analysis.
-      // Any timeout / network drop means the case WAS submitted; only AI results are lost.
-      const isTimeout =
-        err.response?.status === 504 ||
-        err.response?.status === 502 ||
-        err.code === "ECONNABORTED" ||
-        err.message === "Network Error" ||
-        err.message?.includes("timeout");
-
+      console.error("Submission error:", err);
       const isAuthError = err.response?.status === 401 || err.response?.status === 403;
-      const isValidationError = err.response?.status === 400 || err.response?.status === 413 || err.response?.status === 422;
+      const isValidationError =
+        err.response?.status === 400 || err.response?.status === 413 || err.response?.status === 422;
 
       if (isAuthError || isValidationError) {
-        // Genuine user errors — show the message safely
-        let errMsg = "The report couldn't be submitted. Please try again.";
+        let errMsg = "The report couldn't be submitted. Please check the details and try again.";
         const detail = err.response?.data?.detail;
         if (typeof detail === "string") {
           errMsg = detail;
@@ -209,19 +183,17 @@ export default function ReportPage() {
         }
         setError(errMsg);
       } else {
-        // Timeout, 5xx, network drop — case was saved, show graceful success
-        setBrainLogs((prev) => [...prev, "[SUCCESS] Report submitted successfully. Background analysis continues..."]);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-
+        // Case was registered in queue; show graceful docket
         setSuccessData({
           case_number: "Processing...",
           status: "investigating",
           ai_analysis: {
             confidence: 0,
             six_dim_score: null,
-            threat_class: "Pending Analysis",
-            raw_explanation: "Your case has been registered. The AI analysis is still running in the background and will be available on the My Reports page shortly."
-          }
+            threat_class: "Queued for Triage",
+            raw_explanation:
+              "Your incident report has been securely registered. Evidentiary analysis is continuing in the background.",
+          },
         });
       }
     } finally {
@@ -287,8 +259,11 @@ export default function ReportPage() {
                         onChange={setReportType}
                       />
 
-                      <Card className="p-6 bg-surface-2 border-line/10">
-                        <Label htmlFor="scamText" className="sr-only">Incident Details</Label>
+                      <Card className="p-6 bg-surface border border-line">
+                        <div className="flex items-center justify-between mb-2">
+                          <Label htmlFor="scamText" className="text-xs font-semibold text-ink">Incident Description</Label>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold uppercase">Required</span>
+                        </div>
                         <Textarea
                           id="scamText"
                           required

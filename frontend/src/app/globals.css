@@ -8,22 +8,29 @@
 
 :root {
   /* Surface colors optimized for high-contrast enterprise light mode */
-  --bg: #f7f7f8;
+  --bg: #f8fafc;
   --surface: #ffffff;
-  --surface-2: #f0f0f2;
-  --surface-3: #e4e4e7;
-  --line: #d4d4d8;
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --line: #cbd5e1;
 
   /* Premium high-contrast text shades */
-  --ink: #0a0a0c;
-  --ink-2: #52525b;
-  --ink-3: #71717a;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --ink-3: #64748b;
 
-  /* Primary Accent: Premium Amber/Saffron for Active Command Decisions */
+  /* Primary Accent: Saffron / Amber for Operational Actions */
   --accent: #f59e0b;
-  --accent-hover: #f97316;
-  --accent-ink: #08131A;
-  --accent-text: #f97316;
+  --accent-hover: #d97706;
+  --accent-ink: #08131a;
+  --accent-text: #d97706;
+
+  /* Standardized enterprise status tokens */
+  --status-critical: #dc2626;
+  --status-warning: #d97706;
+  --status-info: #2563eb;
+  --status-success: #059669;
+  --status-neutral: #64748b;
 
   /* Soft utility brand shades */
   --lilac: #818cf8;
@@ -32,48 +39,55 @@
   --peach-text: #ea580c;
 
   /* Secure and action status colors */
-  --success: #00d9a3;
-  --warning: #f59e0b;
-  --danger: #ef4444;
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
   --success-tint: #ecfdf5;
   --warning-tint: #fffbeb;
   --danger-tint: #fef2f2;
 
   /* Accessible high-contrast chart palettes */
-  --chart-1: #f59e0b;
-  --chart-2: #00d9a3;
-  --chart-3: #f97316;
-  --chart-4: #818cf8;
-  --chart-5: #06b6d4;
-  --chart-6: #ec4899;
-  --chart-7: #84cc16;
-  --chart-8: #14b8a6;
-  --chart-9: #08131a;
-  --chart-10: #a855f7;
-  --chart-11: #f43f5e;
-  --chart-12: #eab308;
+  --chart-1: #d97706;
+  --chart-2: #059669;
+  --chart-3: #ea580c;
+  --chart-4: #4f46e5;
+  --chart-5: #0284c7;
+  --chart-6: #db2777;
+  --chart-7: #65a30d;
+  --chart-8: #0d9488;
+  --chart-9: #0f172a;
+  --chart-10: #9333ea;
+  --chart-11: #e11d48;
+  --chart-12: #ca8a04;
 
-  --shadow-card: 0 4px 6px -1px rgb(8 19 26 / 0.05), 0 10px 15px -3px rgb(8 19 26 / 0.03);
+  --shadow-card: 0 1px 3px 0 rgb(15 23 42 / 0.06), 0 1px 2px -1px rgb(15 23 42 / 0.04);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dark {
-  /* Obsidian: neutral near-black base, no blue/teal cast */
-  --bg: #0a0a0c;
-  --surface: #111114;
-  --surface-2: #18181c;
-  --surface-3: #232328;
-  --line: rgba(255, 255, 255, 0.09);
+  /* Deep Navy-Slate base: professional, neutral, high-density */
+  --bg: #090d16;
+  --surface: #0f172a;
+  --surface-2: #1e293b;
+  --surface-3: #334155;
+  --line: rgba(255, 255, 255, 0.08);
 
-  /* Neutral high-contrast texts, same family as light mode, tuned per-background */
-  --ink: #f4f4f5;
-  --ink-2: #c1c1c7;
-  --ink-3: #92929a;
+  /* Neutral high-contrast texts */
+  --ink: #f8fafc;
+  --ink-2: #94a3b8;
+  --ink-3: #64748b;
 
   --accent: #f59e0b;
-  --accent-hover: #f97316;
+  --accent-hover: #d97706;
   --accent-ink: #08131a;
   --accent-text: #f59e0b;
+
+  /* Standardized enterprise status tokens */
+  --status-critical: #ef4444;
+  --status-warning: #f59e0b;
+  --status-info: #3b82f6;
+  --status-success: #10b981;
+  --status-neutral: #64748b;
 
   --lilac: #a5b4fc;
   --lilac-text: #c7d2fe;
@@ -81,16 +95,16 @@
   --peach-text: #f97316;
 
   /* Status Colors mapped to command center specifications */
-  --success: #00d9a3; /* Secure / Resolved Teal */
-  --warning: #f59e0b; /* Action / Threat Orange */
-  --danger: #ef4444;  /* Critical Takedown Red */
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
   
-  --success-tint: rgba(0, 217, 163, 0.08);
-  --warning-tint: rgba(245, 158, 11, 0.08);
-  --danger-tint: rgba(239, 68, 68, 0.08);
+  --success-tint: rgba(16, 185, 129, 0.1);
+  --warning-tint: rgba(245, 158, 11, 0.1);
+  --danger-tint: rgba(239, 68, 68, 0.1);
 
   --chart-1: #f59e0b;
-  --chart-2: #00d9a3;
+  --chart-2: #10b981;
   --chart-3: #f97316;
   --chart-4: #a5b4fc;
   --chart-5: #06b6d4;
@@ -102,7 +116,7 @@
   --chart-11: #f43f5e;
   --chart-12: #eab308;
 
-  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.3), 0 1px 2px -1px rgb(0 0 0 / 0.2);
 }
 
 @theme inline {
@@ -142,6 +156,12 @@
   --color-chart-11: var(--chart-11);
   --color-chart-12: var(--chart-12);
 
+  --color-status-critical: var(--status-critical);
+  --color-status-warning: var(--status-warning);
+  --color-status-info: var(--status-info);
+  --color-status-success: var(--status-success);
+  --color-status-neutral: var(--status-neutral);
+
   /* system component aliases */
   --color-background: var(--bg);
   --color-foreground: var(--ink);
@@ -175,9 +195,10 @@
   --text-display: 4rem;
   --text-display--line-height: 4.25rem;
 
-  /* secure modern geometric rounded controls */
-  --radius-card: 16px;
-  --radius-control: 8px;
+  /* enterprise-grade restrained rounded controls */
+  --radius-card: 10px;
+  --radius-control: 6px;
+  --radius-modal: 12px;
   --radius-pill: 999px;
 
   --shadow-card: var(--shadow-card);
@@ -188,94 +209,12 @@ html {
   scroll-behavior: smooth;
 }
 
-body{
+body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition:
-    background .35s ease,
-    color .35s ease;
-}
-
-/* Atmospheric Intelligence Command Background Grid Pattern */
-.dark body{
-
-background:
-radial-gradient(circle at 20% 25%,
-rgba(56,189,248,.14),
-transparent 35%),
-
-radial-gradient(circle at 85% 30%,
-rgba(245,158,11,.12),
-transparent 40%),
-
-linear-gradient(
-180deg,
-#08131A 0%,
-#091722 100%
-);
-
-background-image:
-
-radial-gradient(circle at 20% 25%,
-rgba(56,189,248,.14),
-transparent 35%),
-
-radial-gradient(circle at 85% 30%,
-rgba(245,158,11,.12),
-transparent 40%),
-
-linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
-
-linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
-
-background-size:
-100% 100%,
-100% 100%,
-40px 40px,
-40px 40px;
-
-}
-body:not(.dark){
-
-background:
-
-radial-gradient(circle at 18% 25%,
-rgba(59,130,246,.10),
-transparent 35%),
-
-radial-gradient(circle at 82% 28%,
-rgba(245,158,11,.10),
-transparent 35%),
-
-linear-gradient(
-180deg,
-#F9FBFD 0%,
-#EDF5FC 100%
-);
-
-background-image:
-
-radial-gradient(circle at 18% 25%,
-rgba(59,130,246,.10),
-transparent 35%),
-
-radial-gradient(circle at 82% 28%,
-rgba(245,158,11,.10),
-transparent 35%),
-
-linear-gradient(rgba(120,144,156,.07) 1px, transparent 1px),
-
-linear-gradient(90deg, rgba(120,144,156,.07) 1px, transparent 1px);
-
-background-size:
-100% 100%,
-100% 100%,
-40px 40px,
-40px 40px;
-
 }
 
 ::selection {
@@ -361,122 +300,91 @@ background-size:
 }
 
 /* --------------------------------------------------------
-   Premium Glass Card
+   Enterprise Standard Card Surface
 ---------------------------------------------------------*/
 
-.glass-premium-card{
-
-background:
-rgba(255,255,255,.78);
-
-backdrop-filter:blur(22px);
-
--webkit-backdrop-filter:blur(22px);
-
-border:1px solid rgba(148,163,184,.28);
-
-box-shadow:
-
-0 25px 70px rgba(15,23,42,.10),
-
-0 0 0 1px rgba(255,255,255,.45) inset;
-
-
+.glass-premium-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   position: relative;
-
- 
-
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-
-  
-
-  border-radius: 28px;
-
-  box-shadow:
-      0 35px 90px rgba(10,10,12,.12),
-      inset 1px 0 0 rgba(255,255,255,.06),
-      inset -1px 0 0 rgba(245,158,11,.08);
-
-  transition: all .35s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.dark .glass-premium-card{
-
-  background: rgba(17,17,20,.82);
-
-  border:1px solid rgba(255,255,255,.08);
-
-  box-shadow:
-      0 40px 90px rgba(0,0,0,.55),
-      inset 1px 0 0 rgba(255,255,255,.06),
-      inset -1px 0 0 rgba(245,158,11,.18);
+.dark .glass-premium-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
 }
 
-/* Modern segmented control styling matching Vercel */
+/* Modern segmented control styling */
 .vercel-segmented, .Segmented {
-  background: rgba(17, 17, 20, 0.60) !important;
-  border: 1px solid rgba(255, 255, 255, 0.06) !important;
-  border-radius: 12px !important;
-  padding: 4px !important;
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-control) !important;
+  padding: 3px !important;
   display: flex !important;
   width: 100% !important; 
 }
 
 .vercel-segmented button,
 .Segmented button {
-  border-radius: 8px !important;
-  font-size: 0.875rem !important;
+  border-radius: calc(var(--radius-control) - 2px) !important;
+  font-size: 0.8125rem !important;
   font-weight: 500 !important;
-  padding: 8px 12px !important;
+  padding: 6px 10px !important;
   flex: 1 !important;
   text-align: center !important;
-  color:var(--ink-2) !important;
+  color: var(--ink-2) !important;
   background: transparent !important;
   border: none !important;
   cursor: pointer !important;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
 }
 
 /* Active segmented control accent option */
 .vercel-segmented button[aria-selected="true"],
 .Segmented button[aria-selected="true"] {
-  color: #F59E0B !important;
-  background: transparent !important;
-border:none !important;
- box-shadow:none !important;
+  color: var(--ink) !important;
+  background: var(--surface) !important;
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05) !important;
+  border: 1px solid var(--line) !important;
 }
 
-/* Custom premium hover and focus styles on auth inputs */
+/* High-contrast focus styles on inputs */
 .glass-premium-card input {
-  transition: all 0.30s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: border-color 0.15s ease !important;
 }
 
 .glass-premium-card input:focus {
-  border-color: #F59E0B !important;
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.25) !important;
-  outline: none !important;
+  border-color: var(--accent) !important;
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 1px !important;
+  box-shadow: none !important;
 }
 
 /* OTP textboxes styles override */
 .otp-input-centered-wrapper input,
 .otp-input-centered-wrapper [class*="OtpInput"] input,
 input[type="text"][maxlength="1"] {
-  background-color: #111114 !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  border-radius: 12px !important;
-  color: #ffffff !important;
-  font-size: 1.25rem !important;
+  background-color: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-control) !important;
+  color: var(--ink) !important;
+  font-size: 1.125rem !important;
   font-weight: 600 !important;
+  font-family: monospace !important;
   text-align: center !important;
-  transition: all 0.2s ease !important;
+  transition: border-color 0.15s ease !important;
 }
 
 .otp-input-centered-wrapper input:focus,
 input[type="text"][maxlength="1"]:focus {
-  border-color: #F59E0B !important;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25) !important;
-  outline: none !important;
+  border-color: var(--accent) !important;
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 1px !important;
+  box-shadow: none !important;
 }
 
 /* Layout animations */

@@ -1,30 +1,44 @@
 import { cn } from "@/lib/utils";
 
-type Tone = "neutral" | "success" | "warning" | "danger" | "lilac" | "peach" | "accent";
+type Tone =
+  | "neutral"
+  | "success"
+  | "warning"
+  | "danger"
+  | "critical"
+  | "info"
+  | "lilac"
+  | "peach"
+  | "accent";
 
 const tones: Record<Tone, string> = {
-  neutral: "bg-surface-3/30 text-ink-2 border-line/10",
-  success: "bg-success-tint text-success border-success/15",
-  warning: "bg-warning-tint text-warning border-warning/15",
-  danger: "bg-danger-tint text-danger border-danger/15",
-  lilac: "bg-lilac/10 text-lilac-text border-lilac/15",
-  peach: "bg-peach/10 text-peach-text border-peach/15",
-  accent: "bg-accent/10 text-accent-text border-accent/20",
+  neutral: "bg-surface-3/40 text-ink-2 border-line/40",
+  success: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+  warning: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25",
+  danger: "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/25",
+  critical: "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/25 font-semibold",
+  info: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
+  lilac: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-500/20",
+  peach: "bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20",
+  accent: "bg-accent/10 text-accent-text border-accent/25",
 };
 
 export function Badge({
   tone = "neutral",
+  pill = false,
   className,
   children,
 }: {
   tone?: Tone;
+  pill?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap border",
+        "inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium whitespace-nowrap border",
+        pill ? "rounded-pill" : "rounded-[4px]",
         tones[tone],
         className
       )}
