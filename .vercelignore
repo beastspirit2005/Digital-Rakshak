@@ -19,4 +19,6 @@ frontend/.next/
 out/
 *.csv
 .env*
+services/guardian/.env*
+services/guardian/tests/
 push_vercel_env.ps1

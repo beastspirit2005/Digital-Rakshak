@@ -11,6 +11,13 @@
       "framework": "fastapi",
       "maxDuration": 60,
       "memory": 1024
+    },
+    "guardian": {
+      "entrypoint": "services/guardian/app.py",
+      "routePrefix": "/guardian-svc",
+      "framework": "fastapi",
+      "maxDuration": 60,
+      "memory": 512
     }
   }
 }
