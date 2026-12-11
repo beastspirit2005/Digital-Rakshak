@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuthStore, type UserRole } from "@/lib/auth-store";
+import { RakshakPageLoader } from "@/components/ui/rakshak-page-loader";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -71,11 +72,12 @@ export function ProtectedRoute({
 
   if (!isHydrated) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center">
-        <p className="text-sm text-ink-2">
-          Verifying secure access…
-        </p>
-      </div>
+      <RakshakPageLoader
+        statusLabel="Verifying Zero-Trust Session"
+        subtitle="VALIDATING INSTITUTIONAL CREDENTIALS"
+        variant="auto"
+        mode="fullscreen"
+      />
     );
   }
 

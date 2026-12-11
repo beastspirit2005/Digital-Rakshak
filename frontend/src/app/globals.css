@@ -441,3 +441,78 @@ html {
   border-left-color: var(--surface) !important;
   border-right-color: var(--surface) !important;
 }
+
+/* ------------------------------------------------------------------
+   Sovereign Shield Custom Loading Screen Animations
+------------------------------------------------------------------- */
+@keyframes dr-orbit-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dr-orbit-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes dr-scan-beam {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  80% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(220%);
+    opacity: 0;
+  }
+}
+
+@keyframes dr-progress-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.dr-orbit-cw {
+  animation: dr-orbit-cw 6.5s linear infinite;
+}
+
+.dr-orbit-ccw {
+  animation: dr-orbit-ccw 4.8s linear infinite;
+}
+
+.dr-scan-beam {
+  animation: dr-scan-beam 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dr-progress-sweep {
+  animation: dr-progress-sweep 1.35s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dr-orbit-cw,
+  .dr-orbit-ccw,
+  .dr-scan-beam,
+  .dr-progress-sweep {
+    animation: none !important;
+  }
+}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Archivo, Instrument_Sans, Fraunces } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
+import { GlobalRouteLoader } from "@/components/ui/global-route-loader";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -82,6 +83,7 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
+          <GlobalRouteLoader />
           {children}
         </ThemeProvider>
       </body>
