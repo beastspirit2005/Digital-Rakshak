@@ -190,6 +190,7 @@ class VoiceIntelligenceService:
                 latency_ms=int((time.monotonic() - t0) * 1000),
             )
             db.add(turn)
+            await db.flush()
             db.add(VoiceAuditEvent(
                 id=uuid.uuid4(),
                 session_id=session.id,
@@ -315,6 +316,7 @@ class VoiceIntelligenceService:
             latency_ms=latency_ms,
         )
         db.add(turn)
+        await db.flush()
 
         action_obj = VoiceAction(
             id=action_id,
@@ -334,6 +336,7 @@ class VoiceIntelligenceService:
             executed_at=datetime.now(timezone.utc) if action_status == "EXECUTED" else None,
         )
         db.add(action_obj)
+        await db.flush()
 
         db.add(VoiceAuditEvent(
             id=uuid.uuid4(),
@@ -406,12 +409,12 @@ class VoiceIntelligenceService:
         if chan not in NON_VOICE_CONFIRMATION_CHANNELS:
             db.add(VoiceAuditEvent(
                 id=uuid.uuid4(),
-                action_id=action_id,
+                action_id=None,
                 actor_user_id=user.id,
                 actor_role=role_l,
                 event_type="VOICE_ONLY_AUTHORIZATION_REJECTED",
                 outcome="REJECTED",
-                detail_json={"confirmation_channel": chan},
+                detail_json={"confirmation_channel": chan, "attempted_action_id": str(action_id)},
             ))
             await db.commit()
             raise PermissionError(

@@ -369,3 +369,63 @@ async def test_audio_turn_stt_and_admin_guardian_summary():
                 assert r_bad.status_code == 400
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_voice_turn_flushes_parent_rows_before_audit_event():
+    """
+    PostgreSQL enforces FK constraints immediately on INSERT; verify `ConversationTurn`
+    is flushed before `VoiceAction`, and `VoiceAction` before `VoiceAuditEvent`.
+    """
+    admin = _make_user("admin")
+    session_obj = VoiceSession(
+        id=uuid.uuid4(),
+        session_code="VIS-FKORDER",
+        user_id=admin.id,
+        role_snapshot="admin",
+        assistant_profile="ADMIN_ASSISTANT",
+        preferred_language="en",
+        status="ACTIVE",
+        context_state={},
+        started_at=datetime.now(timezone.utc),
+    )
+
+    events: List[str] = []
+    db = _mock_async_db([
+        _FakeScalarResult([0]),  # turn_count
+        _FakeScalarResult([6]),  # total swarms
+        _FakeScalarResult([6]),  # active swarms
+        _FakeScalarResult([1]),  # open deception incidents
+    ])
+
+    def _track_add(obj: Any) -> None:
+        events.append(f"add:{type(obj).__name__}")
+
+    async def _track_flush() -> None:
+        events.append("flush")
+
+    async def _track_commit() -> None:
+        events.append("commit")
+
+    db.add = MagicMock(side_effect=_track_add)
+    db.flush = AsyncMock(side_effect=_track_flush)
+    db.commit = AsyncMock(side_effect=_track_commit)
+
+    with patch("vis.orchestrator.record_audit_event_safe", AsyncMock()):
+        res = await VoiceIntelligenceService.process_turn(
+            db,
+            session=session_obj,
+            user=admin,
+            utterance_text="Show guardian health summary",
+            input_mode="TEXT",
+        )
+
+    assert res["action"]["status"] == "EXECUTED"
+    idx_turn = events.index("add:ConversationTurn")
+    idx_action = events.index("add:VoiceAction")
+    idx_audit = events.index("add:VoiceAuditEvent")
+    assert idx_turn < idx_action < idx_audit
+    assert "flush" in events[idx_turn:idx_action]
+    assert "flush" in events[idx_action:idx_audit]
+    assert events[-1] == "commit"
+

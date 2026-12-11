@@ -335,7 +335,7 @@ async def execute_role_tool(
                 }
                 for s in sw_rows
             ]
-            return f"Swarm registry reports {len(items)} registered swarm(s).", {"swarms": items}, "SWARM_REGISTRY", "all", "/admin/command-center", "EXECUTED"
+            return f"Swarm registry reports {len(items)} registered swarm(s).", {"swarms": items}, "SWARM_REGISTRY", "all", "/admin/swarms", "EXECUTED"
 
         if tool_name == "get_operational_summary":
             c_cnt = int((await db.execute(select(func.count(Case.id)))).scalar() or 0)

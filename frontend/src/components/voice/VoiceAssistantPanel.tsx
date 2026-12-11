@@ -50,6 +50,7 @@ export function VoiceAssistantPanel() {
   const [busy, setBusy] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [turnError, setTurnError] = useState<string | null>(null);
   const [speakResponses, setSpeakResponses] = useState(false);
   const [turns, setTurns] = useState<VoiceTurnResponse[]>([]);
   const [pendingAction, setPendingAction] = useState<VoiceActionSummary | null>(null);
@@ -116,13 +117,16 @@ export function VoiceAssistantPanel() {
     const query = (promptOverride ?? inputText).trim();
     if (!query || busy) return;
     setBusy(true);
+    setTurnError(null);
     try {
       const sess = await ensureSession();
       const res = await voiceApi.submitTurn(sess.id, query, token);
       if (!promptOverride) setInputText("");
       applyTurnResponse(res);
     } catch (err) {
-      toast("danger", formatApiError(err, "Voice assistant request could not be completed."));
+      const msg = formatApiError(err, "Voice assistant request could not be completed.");
+      setTurnError(msg);
+      toast("danger", msg);
     } finally {
       setBusy(false);
     }
@@ -149,12 +153,15 @@ export function VoiceAssistantPanel() {
         stream.getTracks().forEach((track) => track.stop());
         if (!blob.size) return;
         setBusy(true);
+        setTurnError(null);
         try {
           const sess = await ensureSession();
           const res = await voiceApi.submitAudioTurn(sess.id, blob, "voice.webm", token);
           applyTurnResponse(res);
         } catch (err) {
-          toast("danger", formatApiError(err, "Voice transcription could not be processed."));
+          const msg = formatApiError(err, "Voice transcription could not be processed.");
+          setTurnError(msg);
+          toast("danger", msg);
         } finally {
           setBusy(false);
         }
@@ -214,9 +221,9 @@ export function VoiceAssistantPanel() {
       />
 
       <div className="px-6 pb-6 space-y-4">
-        {profileError && (
+        {(profileError || turnError) && (
           <Inset className="p-3 border border-danger/40 bg-danger/10 text-xs text-danger">
-            {profileError}
+            {profileError || turnError}
           </Inset>
         )}
 
