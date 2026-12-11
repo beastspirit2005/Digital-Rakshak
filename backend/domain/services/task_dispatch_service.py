@@ -218,7 +218,11 @@ class TaskDispatchService:
         retry_scheduled = 0
         dead_lettered = 0
 
-        redis_client = await event_bus._get_redis()
+        try:
+            redis_client = await event_bus._get_redis()
+        except Exception as exc:
+            logger.warning("Redis lookup failed during outbox flush: %s", exc)
+            redis_client = None
         for ev in events:
             if redis_client is None:
                 ev.attempt_count = (ev.attempt_count or 0) + 1

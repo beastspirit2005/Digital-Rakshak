@@ -174,24 +174,39 @@ class DRIOOrchestrator:
         # Module D & E: Task Distribution & Parallel Collection
         contracts: List[AgentFindingContract] = []
         tasks: List[InvestigationTask] = []
+        orchestrator_failure: Optional[str] = None
 
         if execute_tasks and validation.approved and validation.approved_tasks:
             plan.status = "RUNNING"
             if db is not None:
                 await db.flush()
 
-            contracts, tasks = await self.distributor.execute_plan(
-                db,
-                case_uuid=case_uuid,
-                plan_uuid=plan.id,
-                correlation_id=correlation_id,
-                approved_tasks=validation.approved_tasks,
-                caller_permissions=authorized_perms,
-                actor=actor,
-                registry_override=registry_override,
-                on_agent_event=on_agent_event,
-            )
-            plan.status = "COMPLETED"
+            try:
+                contracts, tasks = await self.distributor.execute_plan(
+                    db,
+                    case_uuid=case_uuid,
+                    plan_uuid=plan.id,
+                    correlation_id=correlation_id,
+                    approved_tasks=validation.approved_tasks,
+                    caller_permissions=authorized_perms,
+                    actor=actor,
+                    registry_override=registry_override,
+                    on_agent_event=on_agent_event,
+                )
+                plan.status = "COMPLETED"
+            except Exception as exec_exc:
+                logger.error("DR-IO orchestrator execution degraded/failed for plan %s: %s", plan.id, exec_exc)
+                orchestrator_failure = str(exec_exc)
+                plan.status = "FAILED"
+                await record_audit_event_safe(
+                    db,
+                    actor=actor,
+                    action="DRIO_ORCHESTRATOR_EXECUTION_FAILED",
+                    resource_type="INVESTIGATION_PLAN",
+                    resource_id=plan.id,
+                    metadata_json={"case_id": str(case_uuid), "error": orchestrator_failure[:300]},
+                    commit=False,
+                )
 
         # Module F & G: Correlation, Contradiction Detection & Report Generation
         report = await self.correlator.build_and_persist_report(
@@ -203,6 +218,11 @@ class DRIOOrchestrator:
             objectives=objectives,
             contracts=contracts,
         )
+        if orchestrator_failure:
+            report.overall_decision = "DEGRADED_OR_INCOMPLETE"
+            report.verification_recommended = True
+            report.missing_information.append(f"Orchestrator task execution interrupted: {orchestrator_failure}")
+            report.next_steps.insert(0, "Re-run investigation or assign manual investigator triage.")
 
         await record_audit_event_safe(
             db,

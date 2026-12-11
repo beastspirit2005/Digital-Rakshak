@@ -625,7 +625,7 @@ async def live_prevention_scan_apk(
             reasons.extend(found_dangerous)
             
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to parse APK: {str(e)}")
+        raise HTTPException(status_code=400, detail=f"Malformed or unsafe APK package: {str(e)}")
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)

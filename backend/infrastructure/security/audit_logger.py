@@ -79,3 +79,38 @@ class ImmutableAuditLogger:
             pass
             
         return history
+
+    async def verify_chain(self) -> Dict[str, Any]:
+        """
+        Independently recomputes SHA-256 links across the entire append-only JSONL ledger
+        to detect line deletion, reordering, or body tampering.
+        """
+        expected_prev = "0000000000000000000000000000000000000000000000000000000000000000"
+        verified_count = 0
+        tampered_lines: List[int] = []
+
+        try:
+            with open(self._log_file, "r", encoding="utf-8") as f:
+                lines = [ln.strip() for ln in f if ln.strip()]
+        except FileNotFoundError:
+            return {"valid": True, "entries_verified": 0, "tampered_entries": []}
+
+        for idx, line in enumerate(lines, start=1):
+            try:
+                entry = json.loads(line)
+                body = entry["body"]
+                recorded_prev = entry["previous_hash"]
+                recorded_hash = entry["hash"]
+                recomputed = self._hash_record(body, expected_prev)
+                if recorded_prev != expected_prev or recorded_hash != recomputed:
+                    tampered_lines.append(idx)
+                expected_prev = recorded_hash
+                verified_count += 1
+            except Exception:
+                tampered_lines.append(idx)
+
+        return {
+            "valid": len(tampered_lines) == 0,
+            "entries_verified": verified_count,
+            "tampered_entries": tampered_lines,
+        }

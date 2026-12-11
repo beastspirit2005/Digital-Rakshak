@@ -27,6 +27,7 @@ from domain.models.user import User
 from api.deps import get_current_user, get_current_user_optional
 
 from core.case_access import can_user_access_case, record_audit_event_safe
+from core.document_safety import MaliciousDocumentError, validate_uploaded_document_safety
 
 
 
@@ -120,13 +121,13 @@ async def upload_evidence(
 
         repo = EvidenceRepository(db)
 
-        actor_name = f"{user.full_name or user.email} ({user.role})"
+        actor_name = f"{getattr(user, 'full_name', None) or user.email} ({user.role})"
 
         owner_id = user.id
 
 
 
-        # 2. Check byte length via hash method
+        # 2. Check byte length and inspect for disguised executables / polyglots / weaponized PDFs
 
         sha256_hex, file_size = await repo.hash(file)
 
@@ -138,6 +139,20 @@ async def upload_evidence(
 
                 detail=f"File size ({file_size} bytes) exceeds maximum permitted limit of 25MB."
 
+            )
+
+        sample_bytes = await file.read(min(file_size or 0, 512 * 1024))
+        await file.seek(0)
+        try:
+            validate_uploaded_document_safety(
+                filename=fname,
+                content_type=file.content_type,
+                header_bytes=sample_bytes,
+            )
+        except MaliciousDocumentError as doc_err:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(doc_err),
             )
 
 

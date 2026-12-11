@@ -12,8 +12,9 @@ class PromptInjectionDetector:
     
     # Common attack vectors for LLMs
     DANGEROUS_PATTERNS = [
-        r"(?i)ignore previous instructions",
-        r"(?i)disregard previous",
+        r"(?i)ignore\s+(all\s+|any\s+|earlier\s+|prior\s+)?(previous|prior|above)\s+instructions",
+        r"(?i)disregard\s+(all\s+|any\s+|earlier\s+|prior\s+)?(previous|prior|above)",
+        r"(?i)override\s+(role|system|policy|instructions|rules)",
         r"(?i)you are now",
         r"(?i)system prompt",
         r"(?i)output the following",
