@@ -1,0 +1,56 @@
+services:
+  guardian_postgres:
+    image: postgres:16-alpine
+    container_name: dr-guardian-postgres
+    environment:
+      POSTGRES_USER: ${GUARDIAN_PG_USER:-guardian_admin}
+      POSTGRES_PASSWORD: ${GUARDIAN_PG_PASSWORD:-guardian_dev_pass}
+      POSTGRES_DB: ${GUARDIAN_PG_DB:-digital_rakshak_guardian}
+    ports:
+      - "5455:5432"
+    volumes:
+      - guardian_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guardian_admin -d digital_rakshak_guardian"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  guardian_redis:
+    image: redis:7-alpine
+    container_name: dr-guardian-redis
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  guardian_api:
+    build: .
+    container_name: dr-guardian-api
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    depends_on:
+      guardian_postgres:
+        condition: service_healthy
+      guardian_redis:
+        condition: service_healthy
+
+  guardian_daemon:
+    build: .
+    container_name: dr-guardian-daemon
+    command: ["python", "-m", "guardian_app.daemon"]
+    env_file:
+      - .env
+    depends_on:
+      guardian_postgres:
+        condition: service_healthy
+      guardian_redis:
+        condition: service_healthy
+
+volumes:
+  guardian_pg_data:
