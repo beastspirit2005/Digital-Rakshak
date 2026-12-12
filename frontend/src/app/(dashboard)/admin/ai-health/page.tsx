@@ -6,7 +6,6 @@ import { Cpu, Layers, History, ShieldCheck } from "lucide-react";
 import axios from "axios";
 import { useAuthStore } from "@/lib/auth-store";
 import { Card, CardHeader } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
 import { Rise } from "@/components/ui/motion";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -73,6 +72,7 @@ export default function AIHealthGovernanceDashboard() {
 
   const [models, setModels] = useState<ModelConfig[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [environment, setEnvironment] = useState<"cloud" | "local">("local");
 
   useEffect(() => {
     const fetchTelemetry = async () => {
@@ -83,6 +83,7 @@ export default function AIHealthGovernanceDashboard() {
         });
         setModels(res.data.models);
         setAuditLogs(res.data.auditLogs);
+        if (res.data.environment) setEnvironment(res.data.environment);
       } catch (err) {
         toast("danger", "Failed to load AI telemetry.");
       } finally {
@@ -100,21 +101,26 @@ export default function AIHealthGovernanceDashboard() {
   return (
     <div className="space-y-6 pt-2">
       <Rise>
-        <PageHeader
-          title="AI Health & Model Governance Desk"
-          sub="Model Versioning & Drift Auditing — Zero-Cloud Sovereign Enforce Ready."
-          actions={
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> Sprint 8 Governance Core
-            </span>
-          }
-        />
+        {/* Page header: badge above the heading (same classes as the shared PageHeader, which has no slot above the title) */}
+        <div className="pb-6 border-b border-line/10 mb-8">
+          <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-accent text-accent-ink border border-accent items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5" /> Sprint 8 Governance Core
+          </span>
+          <div className="mt-2 space-y-1.5 min-w-0">
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-ink">
+              AI Health & Model Governance Desk
+            </h1>
+            <p className="text-sm sm:text-[15px] text-ink-2 font-medium max-w-2xl leading-relaxed">
+              {`Model Versioning & Drift Auditing — ${environment === "cloud" ? "Cloud Serverless Limits" : "Local Workstation Hardware"}.`}
+            </p>
+          </div>
+        </div>
       </Rise>
 
       <Rise index={1}>
         <div className="flex items-center justify-between px-1">
           <h3 className="font-display font-bold text-sm text-ink flex items-center gap-2">
-            <Layers className="w-4 h-4 text-cyan-400" /> Active AI Inference Engines & Version Governance
+            <Layers className="w-4 h-4 text-accent-text" /> Active AI Inference Engines & Version Governance
           </h3>
           <span className="text-xs text-ink-3 font-medium">Drift Threshold: 0.10 max</span>
         </div>
@@ -168,7 +174,7 @@ export default function AIHealthGovernanceDashboard() {
           <CardHeader
             title="Model Governance & RLHF Weight Tuning Audit Ledger"
             sub="Chronological Immutable Record"
-            action={<History className="w-4 h-4 text-cyan-400" />}
+            action={<History className="w-4 h-4 text-accent-text" />}
           />
           {loading ? (
             <TableSkeleton rows={5} />

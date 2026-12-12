@@ -17,8 +17,7 @@ import {
   History,
   CornerDownRight,
   UserX,
-  Activity
-} from "lucide-react";
+  Activity, X } from "lucide-react";
 import { useAuthStore } from "@/lib/auth-store";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,11 +26,27 @@ import { TableSkeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { RAICExecutionMonitor } from "@/components/ui/RAICExecutionMonitor";
+import { Badge } from "@/components/ui/badge";
+import { FileCheck2, MapPin, ExternalLink, Eye, FileText, Download, Building } from "lucide-react";
 
 interface PendingUser {
   id: string;
   email: string;
   full_name: string;
+  role: string;
+  is_verified?: boolean;
+  designation?: string;
+  station_name?: string;
+  station_phone_number?: string;
+  city?: string;
+  state?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  kyc_org_id_filename?: string;
+  kyc_aadhaar_filename?: string;
+  has_org_id_doc?: boolean;
+  has_aadhaar_doc?: boolean;
+  kyc_submitted_at?: string;
   created_at?: string;
 }
 
@@ -61,20 +76,41 @@ useState<VerificationCase[]>([]);
   const [overrideModalCase, setOverrideModalCase] = useState<VerificationCase | null>(null);
   const [overrideNotes, setOverrideNotes] = useState<string>("");
   const [qwenWeight, setQwenWeight] = useState<number>(0.35);
+  const [inspectingUser, setInspectingUser] = useState<PendingUser | null>(null);
+  const [rejectingUser, setRejectingUser] = useState<PendingUser | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [isRejecting, setIsRejecting] = useState(false);
 
-  useEffect(() => {
-    if (token && activeTab === "users") {
-      fetchPendingUsers();
+  const handleRejectUser = async () => {
+    if (!rejectingUser || !rejectReason.trim()) return;
+    setIsRejecting(true);
+    try {
+      const res = await fetch(api(`/users/${rejectingUser.id}/reject`), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ reason: rejectReason.trim() })
+      });
+      if (res.ok) {
+        setUsers((prev) => prev.filter((u) => u.id !== rejectingUser.id));
+        setRejectingUser(null);
+        setInspectingUser(null);
+        setRejectReason("");
+        toast("success", "Application rejected and applicant notified via email.");
+      } else {
+        const err = await res.json();
+        toast("danger", err.detail || "Failed to reject user.");
+      }
+    } catch (err) {
+      toast("danger", "Failed to reject user.");
+    } finally {
+      setIsRejecting(false);
     }
-  }, [token, activeTab]);
-useEffect(() => {
+  };
 
-if (!token) return;
-
-fetchPendingCases();
-
-}, [token]);
-const fetchPendingCases = async () => {
+  const fetchPendingCases = async () => {
 
 try{
 
@@ -122,6 +158,19 @@ setUsers([]);
       setLoadingUsers(false);
     }
   };
+
+  useEffect(() => {
+    if (token && activeTab === "users") {
+      fetchPendingUsers();
+    }
+  }, [token, activeTab]);
+useEffect(() => {
+
+if (!token) return;
+
+fetchPendingCases();
+
+}, [token]);
 
   const handleApproveUser = async (userId: string) => {
     try {
@@ -194,21 +243,82 @@ setUsers([]);
   const userColumns: Column<PendingUser>[] = [
     {
       key: "name",
-      header: "Name",
+      header: "Applicant",
       mobile: "title",
-      render: (u) => <span className="font-mono font-bold text-ink">{u.full_name}</span>,
+      render: (u) => (
+        <div>
+          <span className="font-mono font-bold text-ink block">{u.full_name || "Applicant"}</span>
+          <span className="font-mono text-ink-3 text-xs">{u.email}</span>
+        </div>
+      ),
     },
     {
-      key: "email",
-      header: "Email",
-      render: (u) => <span className="font-mono text-ink-2 text-sm">{u.email}</span>,
+      key: "role",
+      header: "Role & Designation",
+      render: (u) => (
+        <div>
+          <Badge
+            tone={
+              u.role === "admin"
+                ? "danger"
+                : u.role === "police" || u.role === "cyber_cell"
+                ? "accent"
+                : "warning"
+            }
+            className="text-[10px] font-semibold uppercase"
+          >
+            {u.role.replace("_", " ")}
+          </Badge>
+          <span className="text-xs text-ink-2 block mt-0.5 truncate max-w-[180px]">
+            {u.designation || "Operational Personnel"}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "station",
+      header: "Duty Station & Location",
+      render: (u) => (
+        <div>
+          <span className="text-xs font-semibold text-ink block truncate max-w-[200px]">
+            {u.station_name || "Regional Cell"}
+          </span>
+          <span className="text-[11px] text-ink-3 block">
+            {u.city && u.state ? `${u.city}, ${u.state}` : "Jurisdiction Pending"}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "kyc",
+      header: "KYC Documents",
+      render: (u) => (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {u.has_org_id_doc ? (
+            <Badge tone="success" className="text-[9px] px-1.5 py-0.2 inline-flex items-center gap-1">
+              <FileCheck2 className="w-2.5 h-2.5" />
+              <span>Official ID</span>
+            </Badge>
+          ) : (
+            <Badge tone="neutral" className="text-[9px] px-1.5 py-0.2">No ID Card</Badge>
+          )}
+          {u.has_aadhaar_doc ? (
+            <Badge tone="success" className="text-[9px] px-1.5 py-0.2 inline-flex items-center gap-1">
+              <FileCheck2 className="w-2.5 h-2.5" />
+              <span>Aadhaar</span>
+            </Badge>
+          ) : (
+            <Badge tone="neutral" className="text-[9px] px-1.5 py-0.2">No Aadhaar</Badge>
+          )}
+        </div>
+      ),
     },
     {
       key: "registered",
-      header: "Registered",
+      header: "Submitted",
       render: (u) => (
-        <span className="font-mono text-ink-3 text-sm">
-          {u.created_at ? new Date(u.created_at).toLocaleDateString("en-IN") : "—"}
+        <span className="font-mono text-ink-3 text-xs">
+          {u.created_at ? new Date(u.created_at.endsWith("Z") || u.created_at.includes("+") ? u.created_at : u.created_at + "Z").toLocaleDateString("en-IN") : "—"}
         </span>
       ),
     },
@@ -217,14 +327,25 @@ setUsers([]);
       header: "",
       align: "right",
       render: (u) => (
-        <Button
-          size="sm"
-          onClick={() => handleApproveUser(u.id)}
-          disabled={approvingUserId === u.id}
-          className="bg-success hover:bg-success/85 text-black font-mono font-bold border-none rounded-control transition-all"
-        >
-          {approvingUserId === u.id ? <RefreshCw className="w-4 h-4 animate-spin" /> : "Grant Credentials"}
-        </Button>
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setInspectingUser(u)}
+            className="text-xs font-mono inline-flex items-center gap-1"
+          >
+            <Eye className="w-3.5 h-3.5 text-accent-text" />
+            <span>Review KYC</span>
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => handleApproveUser(u.id)}
+            disabled={approvingUserId === u.id}
+            className="bg-success hover:bg-success/85 text-black font-mono font-bold border-none rounded-control transition-all"
+          >
+            {approvingUserId === u.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : "Approve"}
+          </Button>
+        </div>
       ),
     },
   ];
@@ -234,99 +355,69 @@ setUsers([]);
   return (
     <div className="min-h-screen bg-bg text-ink p-4 md:p-6 space-y-6 font-sans transition-colors duration-300">
       
-      {/* Row 1: Tactical Header Panel */}
       {/* ================= HEADER ================= */}
     <div
-  className="
-    rounded-card
-    bg-surface
-    border
-    border-line/10
-    shadow-card
-    px-8
-    py-8
-    min-h-[280px]
-    xl:min-h-[320px]
-    w-full
-  "
->
-        <div className="flex items-start justify-between gap-8">
+      className="
+        rounded-card
+        bg-surface
+        border
+        border-line/10
+        shadow-card
+        px-6 md:px-8
+        py-6 md:py-8
+        w-full
+        overflow-hidden
+      "
+    >
+        {/* Row 1: badges, top-left corner */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-3 py-1.5 rounded-control bg-success-tint border border-success/20 text-success-text font-mono text-[10px] font-bold uppercase whitespace-nowrap">
+            Sprint 7 Human-In-The-Loop
+          </span>
+          <span className="px-3 py-1.5 rounded-control bg-success-tint border border-success/20 text-success-text font-mono text-[10px] font-bold uppercase whitespace-nowrap">
+            Dual Governance Queue
+          </span>
+        </div>
 
-          {/* LEFT SECTION: Shield Icon + Text */}
-          <div className="flex items-start gap-5 flex-grow">
-            {/* Shield Icon */}
-            <div className="w-16 h-16 rounded-control bg-accent-text/10 border border-accent-text/20 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-8 h-8 text-accent-text" />
-            </div>
-
-            {/* Title & Subtitle */}
-            <div>
-              <h1 className="font-display font-black uppercase leading-[1.15] tracking-tight text-[26px] xl:text-[30px] max-w-[540px] text-ink">
-                HUMAN VERIFICATION & NTIR<br />FEEDBACK DESK
-              </h1>
-              <p className="mt-3 font-mono text-xs text-ink-2 max-w-[420px]">
-                National Threat Intelligence Repository (`NTIR`) & RLHF Core
-              </p>
-            </div>
+        {/* Row 2: shield icon + heading (one line once there is room) + description */}
+        <div className="mt-5 flex items-start gap-5 min-w-0">
+          <div className="w-14 h-14 xl:w-16 xl:h-16 rounded-control bg-accent-text/10 border border-accent-text/20 flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-7 h-7 xl:w-8 xl:h-8 text-accent-text" />
           </div>
-
-          {/* CENTER SECTION: Badges */}
-          <div className="w-[180px] flex-shrink-0 flex flex-col gap-3 pt-1 items-center">
-            <span className="w-full px-4 py-2 rounded-control bg-success-tint border border-success/20 font-mono text-[10px] font-bold uppercase text-center block whitespace-nowrap">
-              Sprint 7 Human-In-The-Loop
-            </span>
-            <span className="font-mono text-success font-bold text-xs text-center block whitespace-nowrap">
-              Dual Governance Queue
-            </span>
+          <div className="@container min-w-0 flex-1">
+            <h1 className="font-display font-black uppercase leading-[1.15] tracking-tight text-lg sm:text-xl text-ink @min-[41rem]:whitespace-nowrap">
+              HUMAN VERIFICATION & NTIR FEEDBACK DESK
+            </h1>
+            <p className="mt-2 font-mono text-xs text-ink-2">
+              National Threat Intelligence Repository (`NTIR`) & RLHF Core
+            </p>
           </div>
+        </div>
 
-          {/* RIGHT SECTION: Segmented Controls */}
-          <div className="w-[560px] flex-shrink-0">
-            <div className="rounded-xl bg-surface-2 border border-line/10 p-2 flex gap-1">
-              {/* Tab 1 */}
-              <button
-                onClick={() => setActiveTab("ntir")}
-                style={{ flex: "3 1 0%" }}
-                className={`rounded-lg py-3 transition flex items-center justify-center gap-3 shrink-0 ${
-                  activeTab === "ntir"
-                    ? "bg-success text-black"
-                    : "text-ink-3 hover:text-ink"
-                }`}
-              >
-                <ShieldAlert className="w-4 h-4 shrink-0" />
-                <div className="text-center">
-                  <div className="font-bold text-sm leading-tight">
-                    NTIR Threat Verification
-                  </div>
-                  <div className="font-bold text-xs opacity-90 leading-tight">
-                    & RLHF Queue
-                  </div>
-                </div>
-              </button>
-
-              {/* Tab 2 */}
-              <button
-                onClick={() => setActiveTab("users")}
-                style={{ flex: "2 1 0%" }}
-                className={`rounded-lg py-3 transition flex items-center justify-center gap-3 shrink-0 ${
-                  activeTab === "users"
-                    ? "bg-success text-black"
-                    : "text-ink-3 hover:text-ink"
-                }`}
-              >
-                <UserCheck className="w-4 h-4 shrink-0" />
-                <div className="text-center">
-                  <div className="font-bold text-sm leading-tight">
-                    Nodal Officer
-                  </div>
-                  <div className="font-bold text-xs opacity-90 leading-tight">
-                    Registrations ({users.length})
-                  </div>
-                </div>
-              </button>
-            </div>
-          </div>
-
+        {/* Row 3: section buttons (solid orange, selected one outlined); stack on phones */}
+        <div className="mt-6 flex flex-col sm:flex-row sm:flex-wrap sm:justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("ntir")}
+            aria-pressed={activeTab === "ntir"}
+            className={`inline-flex items-center justify-center gap-2 min-h-10 py-2 sm:py-0 sm:h-10 px-4 rounded-control text-sm font-semibold text-center sm:whitespace-nowrap bg-accent text-accent-ink hover:bg-accent-hover border transition-colors ${
+              activeTab === "ntir" ? "border-accent-ink/70 ring-1 ring-inset ring-accent-ink/70" : "border-transparent"
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>NTIR Threat Verification & RLHF Queue</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("users")}
+            aria-pressed={activeTab === "users"}
+            className={`inline-flex items-center justify-center gap-2 min-h-10 py-2 sm:py-0 sm:h-10 px-4 rounded-control text-sm font-semibold text-center sm:whitespace-nowrap bg-accent text-accent-ink hover:bg-accent-hover border transition-colors ${
+              activeTab === "users" ? "border-accent-ink/70 ring-1 ring-inset ring-accent-ink/70" : "border-transparent"
+            }`}
+          >
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span>Nodal Officer Registrations ({users.length})</span>
+          </button>
         </div>
       </div>
 
@@ -491,7 +582,7 @@ setUsers([]);
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-accent-text animate-pulse" />
               <h3 className="font-mono text-xs font-black uppercase text-ink tracking-wider">
-                Consensus Stream Feed (`RAICExecutionMonitor`)
+                Consensus Stream Feed
               </h3>
             </div>
             
@@ -595,9 +686,7 @@ setUsers([]);
               <button
                 onClick={() => setOverrideModalCase(null)}
                 className="text-ink-3 hover:text-ink bg-surface-2 hover:bg-surface-3 p-1 rounded-control transition-colors text-xs"
-              >
-                ✕
-              </button>
+              ><X className="w-4 h-4" /></button>
             </div>
 
             <div className="space-y-4 text-xs">

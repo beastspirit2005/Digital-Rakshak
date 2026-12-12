@@ -7,7 +7,6 @@ import { useAuthStore } from "@/lib/auth-store";
 import { Loader2, X } from "lucide-react";
 import axios from "axios";
 import { Card, Inset } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
 
 export default function SpatialMapPage() {
@@ -38,11 +37,17 @@ export default function SpatialMapPage() {
 
   return (
     <div className="flex flex-col h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-7rem)] pt-2">
-      <PageHeader
-        title="Spatial map"
-        sub="Threat density and linked scam clusters across India. Dashed lines connect cases that share an attacker."
-        className="mb-4 shrink-0"
-      />
+      {/* Header: shared PageHeader classes, minus its max-w-2xl cap so the description fits on one line when there is room */}
+      <div className="pb-6 border-b border-line/10 mb-4 shrink-0">
+        <div className="space-y-1.5 min-w-0">
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-ink">
+            Spatial map
+          </h1>
+          <p className="text-sm sm:text-[15px] text-ink-2 font-medium leading-relaxed">
+            Threat density and linked scam clusters across India. Dashed lines connect cases that share an attacker.
+          </p>
+        </div>
+      </div>
 
       <div className="flex-1 w-full relative min-h-0 flex flex-col lg:flex-row gap-4">
         <div className="flex-1 min-h-64 relative rounded-card overflow-hidden shadow-card">

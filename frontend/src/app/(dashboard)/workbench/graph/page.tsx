@@ -124,19 +124,21 @@ export default function GraphExplorerPage() {
       <PageHeader
         title="Graph explorer"
         sub="Cases that share a phone number or bank account belong to the same operation."
-        actions={
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3" />
-            <input
-              type="search"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter nodes, e.g. +91 98…"
-              className="h-10 pl-10 pr-4 w-full sm:w-64 rounded-pill bg-surface text-sm text-ink placeholder:text-ink-3 border border-transparent hover:border-line focus:border-accent-text focus:outline-none transition-colors"
-            />
-          </div>
-        }
+        className="mb-0"
       />
+
+      {/* Node search: own row below the description, left-aligned */}
+      <div className="relative w-full sm:max-w-md shrink-0">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3" />
+        <input
+          type="search"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter nodes, e.g. +91 98…"
+          aria-label="Filter graph nodes"
+          className="h-10 pl-10 pr-4 w-full rounded-pill bg-surface text-sm text-ink placeholder:text-ink-3 border border-transparent hover:border-line focus:border-accent-text focus:outline-none transition-colors"
+        />
+      </div>
 
       {!loading && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 shrink-0">

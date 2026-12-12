@@ -179,15 +179,16 @@ toast("success", "Case submitted to the national database.");
     <div className="space-y-6 pt-2">
       <Rise>
         <PageHeader
-          title="AI co-pilot"
+          title="AI Co-Pilot"
           sub="Dictate a case or interview the victim — the co-pilot transcribes, analyzes, and drafts the report."
         />
       </Rise>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+      {/* Columns stretch to equal height on lg; the recorder card fills its column */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:items-stretch">
         {/* recorder */}
-        <Rise index={1}>
-          <Card className="p-8 flex flex-col items-center text-center">
+        <Rise index={1} className="lg:h-full">
+          <Card className="p-8 flex flex-col items-center justify-center text-center lg:h-full">
             <div className="relative my-6">
               {isRecording && (
                 <span className="absolute -inset-3 rounded-pill bg-danger/15 animate-ping" />

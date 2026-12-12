@@ -21,21 +21,23 @@ import { BrandLogo } from "@/components/brand-logo";
 import { AnimatedCounter } from "@/components/animated-counter";
 import { FAQSection } from "@/components/landing/FAQsection";
 import { NationalAlertTicker } from "@/components/landing/NationalAlertTicker";
+import { ProductVideoSection } from "@/components/landing/ProductVideoSection";
+import { CapabilitiesSection } from "@/components/landing/CapabilitiesSection";
 const STEPS = [
   {
     stepNumber: "01",
-    title: "Tell us what happened",
-    body: "Paste the message, upload a screenshot, or just speak. Reporting takes about two minutes and works in your language.",
+    title: "Secure Evidence Submission",
+    body: "Citizens, institutions and officers report cybercrime by submitting messages, screenshots, call logs, QR codes and transaction details. Evidence is securely stored with cryptographic SHA-256 integrity verification.",
   },
   {
     stepNumber: "02",
-    title: "Eleven AI engines take it apart",
-    body: "The report is classified, fingerprinted, and cross-referenced against national intelligence — phone numbers, accounts, and domains included.",
+    title: "AI-Powered Threat Intelligence",
+    body: "Specialized AI engines analyse reports, extract key entities, identify suspicious patterns and correlate phone numbers, accounts and domains to uncover potentially connected cybercrime networks.",
   },
   {
     stepNumber: "03",
-    title: "The right people act",
-    body: "Linked cases surface organized networks. Investigators get the full analysis; banks get freeze requests; you get updates.",
+    title: "Coordinated Institutional Response",
+    body: "Police investigate connected cases, banking institutions receive relevant intervention requests, and administrators coordinate operations. Citizens can track their reports and receive updates.",
   },
 ];
 
@@ -81,6 +83,16 @@ export default function LandingPage() {
     [0, 1],
     ["#020617", "#ffffff"]
   );
+
+  // Light→dark entry into the FAQ: reverse of the How It Works transition (same offsets and colours).
+  // Applied as a white veil from this page so FAQSection itself stays untouched.
+  const faqRef = useRef<HTMLDivElement>(null);
+  const { scrollYProgress: faqProgress } = useScroll({
+    target: faqRef,
+    offset: ["start end", "start 0.35"],
+  });
+  // Restrained blend: slate-grey veil (not white), capped at 0.7 and fading linearly, so the boundary passes through charcoal/grey.
+  const faqVeilOpacity = useTransform(faqProgress, (p) => 0.7 * (1 - Math.min(Math.max(p, 0), 1)));
 
   useEffect(() => {
     setMounted(true);
@@ -445,7 +457,7 @@ export default function LandingPage() {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00D9A3] opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#00D9A3]"></span>
                 </span>
-                Cyber threat intelligence for India
+                National Cybercrime Intelligence &amp; Response Platform
               </motion.div>
               
               <motion.h1
@@ -462,9 +474,9 @@ export default function LandingPage() {
                 }}
                 className="font-display font-bold text-2xl sm:text-[2.75rem] leading-[1] tracking-tight text-[#E7EEF3]"
               >
-                One report can <br className="hidden sm:inline" />
-                take down an entire <br className="hidden sm:inline" />
-                <span className="text-[#F59E0B] drop-shadow-[0_4px_12px_rgba(245,158,11,0.15)]">scam network.</span>
+                One incident report can <br className="hidden sm:inline" />
+                dismantle an entire <br className="hidden sm:inline" />
+                <span className="text-[#F59E0B] drop-shadow-[0_4px_12px_rgba(245,158,11,0.15)]">scam syndicate.</span>
               </motion.h1>
               
               <motion.p
@@ -481,7 +493,7 @@ export default function LandingPage() {
                 }}
                 className="text-base sm:text-lg text-[#A7B4BD] mt-6 max-w-[700px] leading-relaxed font-sans"
               >
-                Digital Rakshak analyzes cyber threat signals with AI, connects related cases across India, and turns scattered reports into actionable intelligence.
+                Digital Rakshak aggregates cybercrime telemetry across India, seals digital evidence with cryptographic hash chains, correlates organized financial networks, and accelerates statutory enforcement across law enforcement and banking authorities.
               </motion.p>
               
               <motion.div
@@ -591,15 +603,16 @@ export default function LandingPage() {
               </h2>
             </div>
             
-            <div className="grid md:grid-cols-3 gap-6 lg:gap-8 mt-12">
-              {STEPS.map((step) => (
+            {/* 1 column on phones, 2 on tablets (third card spans the row), 3 in one row from lg */}
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 mt-12">
+              {STEPS.map((step, i) => (
                 <Card 
                   key={step.title} 
-                  className="p-8 bg-[#F8FAFC] border border-[#E2E8F0] shadow-sm rounded-card relative hover:shadow-md hover:border-[#CBD5E1] transition-all duration-200"
+                  className={`h-full p-8 bg-[#F8FAFC] border border-[#E2E8F0] shadow-sm rounded-card relative hover:shadow-md hover:border-[#CBD5E1] transition-all duration-200 ${i === STEPS.length - 1 ? "md:col-span-2 lg:col-span-1" : ""}`}
                 >
                   <div className="font-mono font-extrabold text-xs tracking-widest text-[#F59E0B] mb-5 flex items-center justify-between">
                     <span>STAGE {step.stepNumber}</span>
-                    <CheckCircle2 className="w-4 h-4 text-[#CBD5E1]" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
                   </div>
                   <h3 className="font-display font-bold text-lg text-[#08131A] leading-snug">
                     {step.title}
@@ -612,7 +625,15 @@ export default function LandingPage() {
             </div>
           </div>
         </motion.section>
-<FAQSection />
+        <ProductVideoSection />
+        <CapabilitiesSection />
+<div ref={faqRef} className="relative isolate">
+          {/* Veil sits above the FAQ background layers (z-auto) and below its content (z-10) */}
+          {!reduced && (
+            <motion.div aria-hidden="true" className="absolute inset-0 z-[5] bg-[#CBD5E1] pointer-events-none" style={{ opacity: faqVeilOpacity }} />
+          )}
+          <FAQSection />
+        </div>
        
       </main>
 

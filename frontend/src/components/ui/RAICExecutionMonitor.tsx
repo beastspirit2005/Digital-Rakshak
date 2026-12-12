@@ -102,15 +102,15 @@ export function RAICExecutionMonitor({
   const getStatusBadge = (status: string) => {
     if (status === "Completed" || status.includes("Verified")) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Completed
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-success-tint text-success-text border border-success-text/30">
+          <CheckCircle2 className="w-3.5 h-3.5" /> Completed
         </span>
       );
     }
     if (status.includes("Running") || status.includes("Extracting") || status.includes("Transcribing")) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" /> Running...
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-warning-tint text-warning-text border border-warning-text/30">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Running...
         </span>
       );
     }
@@ -131,10 +131,10 @@ export function RAICExecutionMonitor({
           <div className="flex gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-            <span className={`w-2.5 h-2.5 rounded-full ${connected ? "bg-emerald-500 animate-pulse" : "bg-ink-3/60"}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${connected ? "bg-emerald-500" : "bg-ink-3/60"}`} />
           </div>
-          <Cpu className="w-4 h-4 text-emerald-400 ml-1" />
-          <span className="text-xs font-mono font-bold text-ink tracking-wider uppercase">
+          <Cpu className="w-4 h-4 text-ink-3 ml-1" />
+          <span className="text-xs font-mono font-bold text-black dark:text-ink tracking-wider uppercase">
             RAIC Real-Time Execution Monitor
           </span>
           {caseNumber && (
@@ -148,18 +148,18 @@ border border-line">
         <div className="flex items-center gap-3">
           <div className="text-right">
             <span className="text-[10px] font-mono text-ink-3 block uppercase tracking-wider">RAIC Consensus</span>
-            <span className="text-xs font-mono font-bold text-emerald-400">
+            <span className="text-xs font-mono font-bold text-ink">
               {(consensusScore * 100).toFixed(1)}%
             </span>
           </div>
-          <div className={`w-2 h-2 rounded-full ${connected ? "bg-emerald-500 animate-ping" : "bg-rose-500"}`} />
+          <div className={`w-2 h-2 rounded-full ${connected ? "bg-success-text" : "bg-danger-text"}`} />
         </div>
       </div>
 
       {/* Active Ticker status */}
       <div className="px-4 py-2 bg-bg border-b border-line flex items-center justify-between text-xs font-mono text-ink-2">
         <div className="flex items-center gap-2 truncate">
-          <span className="text-emerald-400 font-bold select-none">{">>"}</span>
+          <span className="text-ink-3 font-bold select-none">{">>"}</span>
           <span className="truncate">{activeAgent}</span>
         </div>
         <span className="text-[10px] text-ink-3 select-none">Live SSE (`/stream/events`)</span>
@@ -172,7 +172,7 @@ border border-line">
       >
         {events.length === 0 ? (
           <div className="py-8 text-center text-ink-3 flex flex-col items-center gap-2">
-            <Loader2 className="w-6 h-6 animate-spin text-emerald-500/50" />
+            <Loader2 className="w-6 h-6 animate-spin text-ink-3/60" />
             <p className="text-xs">Listening for RAIC agent executions...</p>
             <p className="text-[10px] text-ink-3">Subscribed to real-time FastAPI Server-Sent Events</p>
           </div>
@@ -187,7 +187,7 @@ border border-line">
                 className="p-3 rounded-lg bg-bg border-line flex items-center justify-between gap-3 hover:border-accent/40 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                  <div className="w-2 h-2 rounded-full bg-ink-3 shrink-0" />
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-ink">{ev.agent}</span>
@@ -220,7 +220,7 @@ border border-line">
       <div className="px-4 py-2 border-t border-line bg-bg flex items-center justify-between text-[11px] text-ink-3 font-mono">
         <div className="flex items-center gap-2">
           <span>Connection Status:</span>
-          <span className={connected ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+          <span className={connected ? "text-success-text font-bold" : "text-danger-text font-bold"}>
             {connected ? "LIVE (SSE Active)" : "DISCONNECTED"}
           </span>
         </div>
