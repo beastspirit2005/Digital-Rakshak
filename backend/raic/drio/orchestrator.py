@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.case_access import record_audit_event_safe
 from domain.models.registry import InvestigationPlan, InvestigationTask
+from domain.services.citizen_triage_projector import extract_swarm_keys_from_plan
 from domain.services.registry_service import RegistryService
 from raic.drio.agent_selection import (
     AgentSelectionEngine,
@@ -51,6 +52,7 @@ class DRIOExecutionResult:
     tasks: List[InvestigationTask]
     contracts: List[AgentFindingContract]
     report: InvestigationReportEnvelope
+    swarms_activated: List[str] = field(default_factory=list)
 
 
 class DRIOOrchestrator:
@@ -241,19 +243,28 @@ class DRIOOrchestrator:
             report.missing_information.append(f"Orchestrator task execution interrupted: {orchestrator_failure}")
             report.next_steps.insert(0, "Re-run investigation or assign manual investigator triage.")
 
+        swarms_activated = extract_swarm_keys_from_plan(objectives, validation.approved_tasks)
+        audit_meta: Dict[str, Any] = {
+            "case_id": str(case_uuid),
+            "plan_id": str(plan.id),
+            "decision": report.overall_decision,
+            "confidence": report.overall_confidence,
+            "contradictions": len(report.contradictions),
+            "swarms_activated": swarms_activated,
+        }
+        if extra_metadata:
+            if extra_metadata.get("intake_channel"):
+                audit_meta["intake_channel"] = str(extra_metadata["intake_channel"])[:64]
+            if extra_metadata.get("submitted_by_user_id"):
+                audit_meta["submitted_by_user_id"] = str(extra_metadata["submitted_by_user_id"])[:64]
+
         await record_audit_event_safe(
             db,
             actor=actor,
             action="DRIO_REPORT_GENERATED",
             resource_type="INVESTIGATION_REPORT",
             resource_id=report.report_id,
-            metadata_json={
-                "case_id": str(case_uuid),
-                "plan_id": str(plan.id),
-                "decision": report.overall_decision,
-                "confidence": report.overall_confidence,
-                "contradictions": len(report.contradictions),
-            },
+            metadata_json=audit_meta,
             commit=False,
         )
 
@@ -268,4 +279,5 @@ class DRIOOrchestrator:
             tasks=tasks,
             contracts=contracts,
             report=report,
+            swarms_activated=swarms_activated,
         )

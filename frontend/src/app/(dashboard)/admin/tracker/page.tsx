@@ -33,6 +33,7 @@ import { useToast } from "@/components/ui/toast";
 import { CaseActivityTimeline } from "@/components/case/CaseActivityTimeline";
 import { CaseChatPanel } from "@/components/chat/CaseChatPanel";
 import { CaseStepper } from "@/components/case/CaseStepper";
+import { ProximityOfficerPicker } from "@/components/admin/ProximityOfficerPicker";
 
 interface CaseItem {
   id: string;
@@ -851,24 +852,17 @@ export default function AdminUniversalTracker() {
             </div>
 
             <p className="text-xs text-ink-2 leading-relaxed">
-              Select an authorized investigator from the active cyber crime roster to take charge of Case <strong>{currentCase.case_number}</strong>.
+              Review nearby verified officers ranked by incident proximity and open caseload to dispatch Case <strong>{currentCase.case_number}</strong>.
             </p>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-ink">Select Investigator</label>
-              <select
-                className="w-full text-xs p-2.5 rounded-xl bg-surface-2 border border-line text-ink font-medium focus:outline-none focus:border-accent"
-                value={targetInvestigatorId}
-                onChange={(e) => setTargetInvestigatorId(e.target.value)}
-              >
-                <option value="">-- Choose an Officer from Roster --</option>
-                {roster.map((off) => (
-                  <option key={off.id} value={off.id}>
-                    {off.name} ({off.badge_number && off.badge_number !== "N/A" ? `#${off.badge_number}` : off.email}) — {off.station}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <ProximityOfficerPicker
+              caseRef={currentCase.case_number}
+              token={token}
+              value={targetInvestigatorId}
+              onChange={setTargetInvestigatorId}
+              fallbackRoster={roster}
+              tone="semantic"
+            />
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-line">
               <Button variant="secondary" size="sm" onClick={() => setReassignModalOpen(false)}>

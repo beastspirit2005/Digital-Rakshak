@@ -49,7 +49,7 @@ CLAIM_INTERVAL_S      = 60       # recover stalled messages every 60 s
 class ThreatEventEnvelope(BaseModel):
     """Strict schema contract for events processed on the stream."""
     event_id:   str = Field(default_factory=lambda: str(uuid.uuid4()))
-    event_type: str = Field(..., description="b2b_event | case_submitted | scan_request")
+    event_type: str = Field(..., description="b2b_event | case_submitted | scan_request | voice.complaint.submitted")
     source:     str = Field("unknown", description="b2b_api | b2c | internal")
     tenant_id:  Optional[str] = None
     timestamp:  Optional[str] = None
@@ -159,7 +159,7 @@ class StreamConsumer:
             if event_type == "b2b_event":
                 assessment = await self._handle_b2b_event(event_id, tenant_id, payload)
                 return {"status": "processed", "assessment": assessment}
-            elif event_type in ("case_submitted", "scan_request"):
+            elif event_type in ("case_submitted", "scan_request", "voice.complaint.submitted"):
                 await self._handle_enrichment(event_id, payload)
                 return {"status": "processed", "event_type": event_type}
             else:

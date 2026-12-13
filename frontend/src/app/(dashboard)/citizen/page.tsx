@@ -54,6 +54,13 @@ import { Rise } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { CaseActivityTimeline } from "@/components/case/CaseActivityTimeline";
 
+interface SwarmBadge {
+  badge_id: string;
+  label: string;
+  summary?: string;
+  status?: string;
+}
+
 interface Case {
   id: string | number;
   case_number: string;
@@ -62,12 +69,19 @@ interface Case {
   scam_type_code?: string;
   priority: string;
   status: string;
+  assigned_to?: string | null;
   assigned_phone?: string;
   timeline_events?: any[];
   investigation_findings?: string;
   investigation_attachment?: string;
   investigation_completed_at?: string;
   investigated_by?: string;
+  assigned_swarms?: SwarmBadge[];
+  ai_decision?: {
+    threat_class?: string;
+    triage_status?: string;
+    assigned_swarms?: SwarmBadge[];
+  };
 }
 
 const normalizeStatus = (status: string) => (status || "").toLowerCase().replace(/_/g, " ");
@@ -545,6 +559,42 @@ if (!token) return;
                   </div>
                   
                   <CaseStepper status={c.status} />
+
+                  {/* Plain-language AI Triage Swarms (sanitized; internals redacted) */}
+                  {(() => {
+                    const swarmBadges = c.assigned_swarms?.length
+                      ? c.assigned_swarms
+                      : c.ai_decision?.assigned_swarms || [];
+                    if (!swarmBadges.length) return null;
+                    return (
+                      <div className="mt-3 p-3.5 rounded-xl bg-surface-2/80 border border-line/60 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+                            <Sparkles className="w-3.5 h-3.5 text-accent" />
+                            Specialist AI Screening Teams Assigned
+                          </span>
+                          <span className="text-[11px] font-medium text-ink-3">
+                            {c.assigned_to ? "Officer Assigned" : "Awaiting Official Officer Dispatch"}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {swarmBadges.map((sw) => (
+                            <div
+                              key={sw.badge_id || sw.label}
+                              title={sw.summary || sw.label}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-line text-xs"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                              <span className="font-medium text-ink">{sw.label}</span>
+                              {sw.status && (
+                                <span className="text-[10px] text-ink-3">• {sw.status}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Institutional Bank Escalation Status Banner */}
                   {c.timeline_events?.some((e: any) => e.event_type === "BANK_ESCALATION_DISPATCHED") && (

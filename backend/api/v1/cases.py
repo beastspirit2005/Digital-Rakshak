@@ -332,7 +332,6 @@ async def get_my_cases(request: Request, db: AsyncSession = Depends(get_db), ski
             "state": c.state,
             "victim_phone": c.victim_phone,
             "victim_address": c.victim_address,
-            "ai_decision": c.ai_decision,
             "threat_confidence_score": c.threat_confidence_score,
             "assigned_to": str(c.assigned_to) if c.assigned_to else None,
             "timeline_events": c.timeline_events,
@@ -348,6 +347,16 @@ async def get_my_cases(request: Request, db: AsyncSession = Depends(get_db), ski
             "fir_number": getattr(c, "fir_number", None),
             "fir_registered": getattr(c, "fir_registered", False),
         }
+
+        from domain.services.citizen_triage_projector import sanitize_ai_decision_for_citizen
+        sanitized_ai = sanitize_ai_decision_for_citizen(
+            c.ai_decision,
+            scam_type_code=c.scam_type_code,
+            threat_confidence_score=c.threat_confidence_score,
+            case_status=status_str,
+        )
+        c_dict["ai_decision"] = sanitized_ai
+        c_dict["assigned_swarms"] = sanitized_ai.get("assigned_swarms", [])
 
         assignee = users_map.get(c.assigned_to)
         if assignee:
@@ -602,6 +611,7 @@ async def submit_case(
     )
     
     # 2. Process AI synchronously (Vercel Serverless freezes BackgroundTasks)
+    intake_channel = "counterfeit_form" if (report_type or "").lower() == "counterfeit" else "portal_form"
     ai_decision = await process_case_background(
         case_number=new_case.case_number,
         scam_text=scam_text,
@@ -611,11 +621,31 @@ async def submit_case(
         ev_type=ev_type if file else None,
         city=city,
         latitude=latitude,
-        longitude=longitude
+        longitude=longitude,
+        intake_channel=intake_channel,
+        submitted_by_user_id=user_id,
     )
     if not ai_decision:
         ai_decision = {}
-    
+
+    try:
+        await db.refresh(new_case)
+    except Exception:
+        pass
+
+    from domain.services.citizen_triage_projector import sanitize_ai_decision_for_citizen
+    response_ai = (
+        sanitize_ai_decision_for_citizen(
+            ai_decision,
+            scam_type_code=new_case.scam_type_code,
+            threat_confidence_score=new_case.threat_confidence_score,
+            report_type=report_type,
+            case_status=new_case.status.value if hasattr(new_case.status, "value") else str(new_case.status),
+        )
+        if str(getattr(user, "role", "") or "").lower() == "citizen"
+        else ai_decision
+    )
+
     # Send confirmation emails
     try:
         from domain.models.user import User
@@ -632,7 +662,7 @@ async def submit_case(
             
             if user and user.email:
                 # Notify citizen
-                await send_case_confirmation_email(user.email, new_case.case_number, ai_decision)
+                await send_case_confirmation_email(user.email, new_case.case_number, response_ai)
                 
             # Notify Admin
             if settings.ADMIN_EMAIL:
@@ -652,7 +682,7 @@ async def submit_case(
         "message": "Case submitted successfully and analyzed by AI",
         "id": new_case.id,
         "case_number": new_case.case_number,
-        "ai_analysis": ai_decision
+        "ai_analysis": response_ai,
     }
 
 @router.get("/spatial")
@@ -925,9 +955,11 @@ async def get_investigators_roster(
     from domain.models.user import User
     from sqlalchemy import func
 
-    # Fetch all approved police and cyber_cell users
+    # Fetch all approved and active police and cyber_cell users
     query = select(User).where(
-        User.role.in_(["police", "cyber_cell"])
+        User.role.in_(["police", "cyber_cell"]),
+        User.is_active == True,
+        User.is_approved == True,
     ).order_by(User.full_name)
     res = await db.execute(query)
     officers = res.scalars().all()
@@ -965,6 +997,37 @@ async def get_investigators_roster(
         })
 
     return {"investigators": roster}
+
+
+@router.get("/{case_number}/recommended-officers")
+@limiter.limit("60/minute")
+async def get_recommended_officers_for_case(
+    request: Request,
+    case_number: str,
+    limit: int = 25,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Returns proximity- and workload-ranked active, approved investigators
+    (`police`, `cyber_cell`) for Admin dispatch. Never modifies `case.assigned_to`.
+    """
+    if str(getattr(user, "role", "") or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can view proximity dispatch recommendations.")
+
+    try:
+        case_uuid = uuid.UUID(case_number)
+        stmt = select(Case).where(or_(Case.case_number == case_number, Case.id == case_uuid))
+    except ValueError:
+        stmt = select(Case).where(Case.case_number == case_number)
+
+    res = await db.execute(stmt)
+    case = res.scalar_one_or_none()
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+
+    from domain.services.proximity_recommendation import recommend_officers_for_case
+    return await recommend_officers_for_case(db, case=case, limit=max(1, min(limit, 100)))
 
 @router.get("/{case_number}")
 async def get_case(
@@ -1005,6 +1068,37 @@ async def get_case(
             metadata_json={"case_number": case.case_number},
             commit=True,
         )
+
+    if str(getattr(user, "role", "") or "").lower() == "citizen":
+        from domain.services.citizen_triage_projector import sanitize_ai_decision_for_citizen
+
+        status_str = case.status.value if hasattr(case.status, "value") else str(case.status)
+        sanitized_ai = sanitize_ai_decision_for_citizen(
+            case.ai_decision if isinstance(case.ai_decision, dict) else {},
+            scam_type_code=case.scam_type_code,
+            threat_confidence_score=case.threat_confidence_score,
+            case_status=status_str,
+        )
+        return {
+            "id": str(case.id),
+            "case_number": case.case_number,
+            "created_at": case.created_at.isoformat() if case.created_at else None,
+            "status": status_str,
+            "priority": case.priority.value if hasattr(case.priority, "value") else str(case.priority),
+            "scam_type_code": case.scam_type_code,
+            "scam_text": case.scam_text,
+            "city": case.city,
+            "state": case.state,
+            "assigned_to": str(case.assigned_to) if case.assigned_to else None,
+            "assigned_phone": case.assigned_phone,
+            "threat_confidence_score": case.threat_confidence_score,
+            "ai_decision": sanitized_ai,
+            "assigned_swarms": sanitized_ai.get("assigned_swarms", []),
+            "timeline_events": case.timeline_events,
+            "estimated_loss_inr": getattr(case, "estimated_loss_inr", 0.0) or 0.0,
+            "fir_number": getattr(case, "fir_number", None),
+            "fir_registered": getattr(case, "fir_registered", False),
+        }
 
     # If case.ai_decision lacks entities, dynamically extract entities from scam_text / transaction details
     if not case.ai_decision or not isinstance(case.ai_decision, dict):
@@ -1714,6 +1808,258 @@ async def reopen_case(
     await db.commit()
     return {"message": f"Case {case_number} reopened"}
 
+async def analyze_case_with_drio(
+    db: AsyncSession,
+    *,
+    case: Any,
+    scam_text: str,
+    ai_mode: str = "auto",
+    report_type: str = "scam",
+    file_path: Optional[str] = None,
+    ev_type: Optional[str] = None,
+    city: Optional[str] = None,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+    intake_channel: str = "portal_form",
+    submitted_by_user_id: Optional[str] = None,
+):
+    from domain.models.case import CaseStatus
+    from domain.services.proximity_recommendation import CITY_COORDINATES
+    from infrastructure.events.broadcaster import get_broadcaster
+    from raic.drio.case_understanding import CaseUnderstandingEngine
+
+    broadcaster = get_broadcaster()
+    await broadcaster.emit_agent_event(case.case_number, "Orchestrator", "Running...", message="Initiating multi-agent evaluation...")
+
+    try:
+        # Pre-DR-IO Coordinates Enrichment (available to geospatial agents during orchestration)
+        if latitude is not None and longitude is not None:
+            case.latitude = latitude
+            case.longitude = longitude
+        elif (case.latitude is None or case.longitude is None) and city and city.lower().strip() in CITY_COORDINATES:
+            case.latitude = CITY_COORDINATES[city.lower().strip()]["lat"]
+            case.longitude = CITY_COORDINATES[city.lower().strip()]["lng"]
+
+        # Phase 1: Media Extraction (+ optional Counterfeit Vision pre-scan)
+        processed_text = scam_text or (case.scam_text or "")
+        counterfeit_vision: Optional[Dict[str, Any]] = None
+        if file_path:
+            from domain.models.evidence import EvidenceType
+            if ev_type == EvidenceType.AUDIO.value:
+                await broadcaster.emit_agent_event(case.case_number, "WhisperAgent", "Running...", message="Transcribing voice note...")
+                from domain.agents.whisper_agent import WhisperAgent
+                audio_res = await WhisperAgent().execute({"text": file_path}, case.case_number)
+                processed_text += " " + " ".join(audio_res.get("evidence", []))
+                await broadcaster.emit_agent_event(case.case_number, "WhisperAgent", "Completed", confidence=0.95)
+            elif ev_type == EvidenceType.SCREENSHOT.value:
+                await broadcaster.emit_agent_event(case.case_number, "OCRAnalysisAgent", "Running...", message="Extracting text from screenshot...")
+                from domain.agents.vision_agent import VisionAgent
+                v_payload = (
+                    {"text": file_path, "ai_mode": ai_mode, "analyze_type": "counterfeit"}
+                    if (report_type and report_type.lower() == "counterfeit")
+                    else {"text": file_path}
+                )
+                vision_res = await VisionAgent().execute(v_payload, case.case_number)
+                if report_type and report_type.lower() == "counterfeit":
+                    counterfeit_vision = vision_res
+                    processed_text += f" Counterfeit assessment: {vision_res.get('decision', '')}"
+                else:
+                    processed_text += " " + " ".join(vision_res.get("evidence", []))
+                await broadcaster.emit_agent_event(case.case_number, "OCRAnalysisAgent", "Completed", confidence=float(vision_res.get("confidence", 0.95)))
+
+        # Pre-DR-IO Financial Loss & Scam Category Hinting (so RBAC/policy & planner see accurate context)
+        if (case.estimated_loss_inr is None or case.estimated_loss_inr <= 0) and processed_text:
+            from domain.services.financial_loss_extractor import extract_financial_loss
+            extracted_loss = extract_financial_loss(processed_text)
+            if extracted_loss and extracted_loss > 0:
+                case.estimated_loss_inr = float(extracted_loss)
+                case.estimated_amount = float(extracted_loss)
+                dna = dict(case.attack_dna or {})
+                dna["ai_extracted_financial_loss"] = float(extracted_loss)
+                case.attack_dna = dna
+                if hasattr(case, "_sa_instance_state"):
+                    flag_modified(case, "attack_dna")
+
+        existing_code = str(getattr(case, "scam_type_code", None) or "").strip().upper()
+        if not existing_code or existing_code in ("CYBER", "CYBER-GENERAL", "UNKNOWN", "GENERAL"):
+            if report_type and report_type.lower() == "counterfeit":
+                case.scam_type_code = "COUNTERFEIT_CURRENCY"
+            else:
+                understanding_helper = CaseUnderstandingEngine()
+                pre_entities = understanding_helper.extract_entities(processed_text)
+                pre_category, _ = understanding_helper.classify_fraud_category(
+                    scam_type_code=case.scam_type_code,
+                    narrative=processed_text,
+                    entities=pre_entities,
+                    estimated_loss_inr=case.estimated_loss_inr,
+                )
+                case.scam_type_code = pre_category
+
+        # Phase 2: Unified DR-IO Multi-Swarm Orchestration (all report types including voice & counterfeit)
+        c_res = {}
+        payload = {"text": processed_text, "ai_mode": ai_mode}
+
+        try:
+            from raic.drio.orchestrator import DRIOOrchestrator
+            from domain.models.evidence import Evidence as EvidenceModel
+
+            ev_rows = (
+                await db.execute(select(EvidenceModel).where(EvidenceModel.case_id == case.id))
+            ).scalars().all()
+
+            async def _ws_callback(_cid, agent_name, st, message=None, confidence=None):
+                await broadcaster.emit_agent_event(
+                    case.case_number, agent_name, st, message=message, confidence=confidence
+                )
+
+            drio_res = await DRIOOrchestrator().run_investigation(
+                db,
+                case=case,
+                evidence_records=ev_rows,
+                file_path=file_path,
+                extra_metadata={
+                    "ai_mode": ai_mode,
+                    "report_type": report_type,
+                    "intake_channel": intake_channel,
+                    "submitted_by_user_id": submitted_by_user_id or str(getattr(case, "submitted_by", "") or ""),
+                },
+                narrative_override=payload.get("text", ""),
+                on_agent_event=_ws_callback,
+            )
+            fused_decision = {
+                "decision": drio_res.report.overall_decision,
+                "confidence": drio_res.report.overall_confidence,
+                "scam_type_classification": (
+                    "COUNTERFEIT_CURRENCY"
+                    if (report_type and report_type.lower() == "counterfeit")
+                    else drio_res.context.fraud_category
+                ),
+                "threat_class": (
+                    counterfeit_vision.get("threat_class", "Counterfeit Note")
+                    if counterfeit_vision
+                    else drio_res.context.fraud_category
+                ),
+                "plan_id": str(drio_res.plan.id),
+                "report_id": drio_res.report.report_id,
+                "swarms_activated": drio_res.swarms_activated,
+                "agents_activated": drio_res.report.agents_activated,
+                "verified_findings_count": len(drio_res.report.verified_findings),
+                "analytical_inferences_count": len(drio_res.report.analytical_inferences),
+                "unverified_intelligence_count": len(drio_res.report.unverified_intelligence),
+                "contradictions": [c.model_dump() for c in drio_res.report.contradictions],
+                "missing_information": drio_res.report.missing_information,
+                "summary": drio_res.report.summary,
+                "human_review_status": drio_res.report.human_review_status,
+                "extracted_entities": drio_res.context.extracted_entities,
+                "intake_channel": intake_channel,
+            }
+            if counterfeit_vision:
+                fused_decision["raw_explanation"] = counterfeit_vision.get("decision", drio_res.report.summary)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).error(f"DR-IO Orchestrator failed, falling back to legacy pipeline: {str(e)}")
+            if counterfeit_vision is not None:
+                fused_decision = dict(counterfeit_vision)
+                fused_decision.setdefault("threat_class", "Counterfeit Note")
+                fused_decision["raw_explanation"] = fused_decision.get("decision", "Counterfeit currency analysis.")
+                fused_decision["swarms_activated"] = ["SWARM_04_EVIDENCE_FORENSICS"]
+                fused_decision["intake_channel"] = intake_channel
+            else:
+                from domain.agents.behaviour_agent import BehaviourAgent
+                from domain.agents.threat_agent import ThreatAnalysisAgent
+                from domain.agents.campaign_agent import CampaignAgent
+                from domain.agents.trust_validation_agent import TrustValidationAgent
+                from infrastructure.cache.agent_cache import agent_cache
+
+                await broadcaster.emit_agent_event(case.case_number, "ThreatAnalysisAgent", "Running...", message="Analyzing threat vectors (Checking Redis/LRU Cache)...")
+                await broadcaster.emit_agent_event(case.case_number, "BehaviourAgent", "Running...", message="Evaluating behavioral intent...")
+                await broadcaster.emit_agent_event(case.case_number, "CampaignAgent", "Running...", message="Correlating attack campaigns...")
+                await broadcaster.emit_agent_event(case.case_number, "TrustValidationAgent", "Running...", message="Validating dynamic trust...")
+
+                async def _run_cached(agent_inst, name, pld, c_no):
+                    hit = await agent_cache.get_cached_result(name, pld.get("text", ""))
+                    if hit:
+                        return hit
+                    out = await agent_inst.execute(pld, c_no)
+                    await agent_cache.set_cached_result(name, pld.get("text", ""), out)
+                    return out
+
+                t_task = asyncio.create_task(_run_cached(ThreatAnalysisAgent(), "ThreatAnalysisAgent", payload, case.case_number))
+                b_task = asyncio.create_task(_run_cached(BehaviourAgent(), "BehaviourAgent", payload, case.case_number))
+                c_task = asyncio.create_task(_run_cached(CampaignAgent(), "CampaignAgent", payload, case.case_number))
+                tr_task = asyncio.create_task(_run_cached(TrustValidationAgent(), "TrustValidationAgent", payload, case.case_number))
+
+                t_res, b_res, c_res, tr_res = await asyncio.gather(t_task, b_task, c_task, tr_task)
+
+                await broadcaster.emit_agent_event(case.case_number, "ThreatAnalysisAgent", "Completed", confidence=float(t_res.get("confidence", t_res.get("score", 0.85))))
+                await broadcaster.emit_agent_event(case.case_number, "BehaviourAgent", "Completed", confidence=float(b_res.get("confidence", b_res.get("score", 0.85))))
+                await broadcaster.emit_agent_event(case.case_number, "CampaignAgent", "Completed", confidence=float(c_res.get("confidence", c_res.get("score", 0.85))))
+                await broadcaster.emit_agent_event(case.case_number, "TrustValidationAgent", "Completed", confidence=float(tr_res.get("confidence", tr_res.get("score", 0.85))))
+
+                # Phase 3: RAIC Decision Core Fusion
+                await broadcaster.emit_agent_event(case.case_number, "DecisionCore", "Running...", message="Calculating 6-factor consensus weights...")
+                from domain.agents.router import RAICDecisionCore
+                core = RAICDecisionCore()
+                fused_decision = await core.execute_fusion([t_res, b_res, c_res, tr_res], use_qwen_refinement=True, ai_mode=ai_mode)
+                fused_decision["intake_channel"] = intake_channel
+                await broadcaster.emit_agent_event(case.case_number, "DecisionCore", "Completed", confidence=float(fused_decision.get("confidence", 0.0)))
+
+        # Persist Case Updates
+        case.threat_confidence_score = fused_decision.get("confidence", 0.0)
+        case.ai_decision = fused_decision
+        case.status = CaseStatus.under_review.value
+
+        extracted_type = fused_decision.get("scam_type_classification") or fused_decision.get("threat_class") or fused_decision.get("scam_type")
+        if extracted_type:
+            case.scam_type_code = str(extracted_type).strip().replace(" ", "_").upper()
+
+        await db.commit()
+
+        # Phase 4: Data Persistence via IntelligenceAgent
+        entities = (
+            fused_decision.get("extracted_entities")
+            or (c_res.get("entities", {}) if "c_res" in locals() else {})
+        )
+        from domain.agents.intelligence_agent import IntelligenceAgent
+        intelligence_payload = {
+            "decision": fused_decision,
+            "case_number": case.case_number,
+            "entities": entities
+        }
+        await IntelligenceAgent().execute(intelligence_payload, case.case_number)
+        return fused_decision
+
+    except Exception as e:
+        print(f"MAIF Orchestrator failed: {e}. Executing Regex Fallback...")
+        import re
+        phones = list(set(re.findall(r'\+?\d{10,13}', processed_text if 'processed_text' in locals() else (scam_text or ""))))
+        ai_decision = {
+            "decision": "Manual Review Required (AI Offline).",
+            "score": 0.5,
+            "phone_numbers": phones,
+            "intake_channel": intake_channel,
+        }
+        case.threat_confidence_score = 0.5
+        case.ai_decision = ai_decision
+        case.status = CaseStatus.under_review.value
+        if (case.estimated_loss_inr is None or case.estimated_loss_inr <= 0) and case.scam_text:
+            from domain.services.financial_loss_extractor import extract_financial_loss
+            extracted_loss = extract_financial_loss(case.scam_text)
+            if extracted_loss and extracted_loss > 0:
+                case.estimated_loss_inr = float(extracted_loss)
+                case.estimated_amount = float(extracted_loss)
+        await db.commit()
+        return ai_decision
+    finally:
+        if file_path and os.path.exists(file_path):
+            base_fname = os.path.basename(file_path)
+            if base_fname.startswith("tmp_"):
+                try:
+                    os.remove(file_path)
+                except Exception as clean_err:
+                    print(f"Warning: Failed to clean up temp file {file_path}: {clean_err}")
+
+
 async def process_case_background(
     case_number: str,
     scam_text: str,
@@ -1723,220 +2069,32 @@ async def process_case_background(
     ev_type: Optional[str],
     city: Optional[str],
     latitude: Optional[float],
-    longitude: Optional[float]
+    longitude: Optional[float],
+    intake_channel: str = "portal_form",
+    submitted_by_user_id: Optional[str] = None,
 ):
     from infrastructure.db.session import AsyncSessionLocal
     from domain.models.case import Case
-    from sqlalchemy import select, or_
-    import asyncio
-    
+
     async with AsyncSessionLocal() as db:
         result = await db.execute(select(Case).where(Case.case_number == case_number))
         case = result.scalar_one_or_none()
         if not case:
-            return
-
-        from infrastructure.events.broadcaster import get_broadcaster
-        broadcaster = get_broadcaster()
-        await broadcaster.emit_agent_event(case.case_number, "Orchestrator", "Running...", message="Initiating multi-agent evaluation...")
-
-        try:
-            # Phase 1: Media Extraction
-            processed_text = scam_text
-            if file_path:
-                from domain.models.evidence import EvidenceType
-                if ev_type == EvidenceType.AUDIO.value:
-                    await broadcaster.emit_agent_event(case.case_number, "WhisperAgent", "Running...", message="Transcribing voice note...")
-                    from domain.agents.whisper_agent import WhisperAgent
-                    audio_res = await WhisperAgent().execute({"text": file_path}, case.case_number)
-                    processed_text += " " + " ".join(audio_res.get("evidence", []))
-                    await broadcaster.emit_agent_event(case.case_number, "WhisperAgent", "Completed", confidence=0.95)
-                elif ev_type == EvidenceType.SCREENSHOT.value:
-                    await broadcaster.emit_agent_event(case.case_number, "OCRAnalysisAgent", "Running...", message="Extracting text from screenshot...")
-                    from domain.agents.vision_agent import VisionAgent
-                    vision_res = await VisionAgent().execute({"text": file_path}, case.case_number)
-                    processed_text += " " + " ".join(vision_res.get("evidence", []))
-                    await broadcaster.emit_agent_event(case.case_number, "OCRAnalysisAgent", "Completed", confidence=0.95)
-
-            # Phase 2: Parallel Specialized Execution or Counterfeit Bypass
-            c_res = {}
-            if report_type and report_type.lower() == "counterfeit" and file_path:
-                await broadcaster.emit_agent_event(case.case_number, "VisionAgent", "Running...", message="Inspecting note security features...")
-                from domain.agents.vision_agent import VisionAgent
-                payload = {"text": file_path, "ai_mode": ai_mode, "analyze_type": "counterfeit"}
-                fused_decision = await VisionAgent().execute(payload, case.case_number)
-                
-                # Mock fusion structure for UI
-                if "threat_class" not in fused_decision:
-                    fused_decision["threat_class"] = "Counterfeit Note"
-                fused_decision["raw_explanation"] = fused_decision.get("decision", "Counterfeit currency analysis.")
-                await broadcaster.emit_agent_event(case.case_number, "VisionAgent", "Completed", confidence=float(fused_decision.get("confidence", 0.90)))
-                
-            else:
-                payload = {"text": processed_text, "ai_mode": ai_mode}
-                
-                try:
-                    from raic.drio.orchestrator import DRIOOrchestrator
-                    from domain.models.evidence import Evidence as EvidenceModel
-
-                    ev_rows = (
-                        await db.execute(select(EvidenceModel).where(EvidenceModel.case_id == case.id))
-                    ).scalars().all()
-
-                    async def _ws_callback(_cid, agent_name, st, message=None, confidence=None):
-                        await broadcaster.emit_agent_event(
-                            case.case_number, agent_name, st, message=message, confidence=confidence
-                        )
-
-                    drio_res = await DRIOOrchestrator().run_investigation(
-                        db,
-                        case=case,
-                        evidence_records=ev_rows,
-                        file_path=file_path,
-                        extra_metadata={"ai_mode": ai_mode},
-                        narrative_override=payload.get("text", ""),
-                        on_agent_event=_ws_callback,
-                    )
-                    fused_decision = {
-                        "decision": drio_res.report.overall_decision,
-                        "confidence": drio_res.report.overall_confidence,
-                        "scam_type_classification": drio_res.context.fraud_category,
-                        "threat_class": drio_res.context.fraud_category,
-                        "plan_id": str(drio_res.plan.id),
-                        "report_id": drio_res.report.report_id,
-                        "agents_activated": drio_res.report.agents_activated,
-                        "verified_findings_count": len(drio_res.report.verified_findings),
-                        "analytical_inferences_count": len(drio_res.report.analytical_inferences),
-                        "unverified_intelligence_count": len(drio_res.report.unverified_intelligence),
-                        "contradictions": [c.model_dump() for c in drio_res.report.contradictions],
-                        "missing_information": drio_res.report.missing_information,
-                        "summary": drio_res.report.summary,
-                        "human_review_status": drio_res.report.human_review_status,
-                        "extracted_entities": drio_res.context.extracted_entities,
-                    }
-                except Exception as e:
-                    import logging
-                    logging.getLogger(__name__).error(f"DR-IO Orchestrator failed, falling back to legacy pipeline: {str(e)}")
-                    # Phase 2: Agent Dispatch
-                    from domain.agents.behaviour_agent import BehaviourAgent
-                    from domain.agents.threat_agent import ThreatAnalysisAgent
-                    from domain.agents.campaign_agent import CampaignAgent
-                    from domain.agents.trust_validation_agent import TrustValidationAgent
-                    from infrastructure.cache.agent_cache import agent_cache
-                    
-                    await broadcaster.emit_agent_event(case.case_number, "ThreatAnalysisAgent", "Running...", message="Analyzing threat vectors (Checking Redis/LRU Cache)...")
-                    await broadcaster.emit_agent_event(case.case_number, "BehaviourAgent", "Running...", message="Evaluating behavioral intent...")
-                    await broadcaster.emit_agent_event(case.case_number, "CampaignAgent", "Running...", message="Correlating attack campaigns...")
-                    await broadcaster.emit_agent_event(case.case_number, "TrustValidationAgent", "Running...", message="Validating dynamic trust...")
-                    
-                    async def _run_cached(agent_inst, name, pld, c_no):
-                        hit = await agent_cache.get_cached_result(name, pld.get("text", ""))
-                        if hit:
-                            return hit
-                        out = await agent_inst.execute(pld, c_no)
-                        await agent_cache.set_cached_result(name, pld.get("text", ""), out)
-                        return out
-                    
-                    t_task = asyncio.create_task(_run_cached(ThreatAnalysisAgent(), "ThreatAnalysisAgent", payload, case.case_number))
-                    b_task = asyncio.create_task(_run_cached(BehaviourAgent(), "BehaviourAgent", payload, case.case_number))
-                    c_task = asyncio.create_task(_run_cached(CampaignAgent(), "CampaignAgent", payload, case.case_number))
-                    tr_task = asyncio.create_task(_run_cached(TrustValidationAgent(), "TrustValidationAgent", payload, case.case_number))
-                    
-                    t_res, b_res, c_res, tr_res = await asyncio.gather(t_task, b_task, c_task, tr_task)
-                    
-                    await broadcaster.emit_agent_event(case.case_number, "ThreatAnalysisAgent", "Completed", confidence=float(t_res.get("confidence", t_res.get("score", 0.85))))
-                    await broadcaster.emit_agent_event(case.case_number, "BehaviourAgent", "Completed", confidence=float(b_res.get("confidence", b_res.get("score", 0.85))))
-                    await broadcaster.emit_agent_event(case.case_number, "CampaignAgent", "Completed", confidence=float(c_res.get("confidence", c_res.get("score", 0.85))))
-                    await broadcaster.emit_agent_event(case.case_number, "TrustValidationAgent", "Completed", confidence=float(tr_res.get("confidence", tr_res.get("score", 0.85))))
-                    
-                    # Phase 3: RAIC Decision Core Fusion
-                    await broadcaster.emit_agent_event(case.case_number, "DecisionCore", "Running...", message="Calculating 6-factor consensus weights...")
-                    from domain.agents.router import RAICDecisionCore
-                    core = RAICDecisionCore()
-                    fused_decision = await core.execute_fusion([t_res, b_res, c_res, tr_res], use_qwen_refinement=True, ai_mode=ai_mode)
-                    await broadcaster.emit_agent_event(case.case_number, "DecisionCore", "Completed", confidence=float(fused_decision.get("confidence", 0.0)))
-            
-            
-            # Update Case Record locally in memory for now
-            case.threat_confidence_score = fused_decision.get("confidence", 0.0)
-            case.ai_decision = fused_decision
-            case.status = CaseStatus.under_review.value
-            
-            # Extract scam type from AI decision to replace default 'CYBER' or 'UNKNOWN'
-            extracted_type = fused_decision.get("scam_type_classification") or fused_decision.get("threat_class") or fused_decision.get("scam_type")
-            if extracted_type:
-                case.scam_type_code = str(extracted_type).strip().replace(" ", "_").upper()
-
-            # AI Financial Loss Extraction on Intake / Background Analysis
-            if (case.estimated_loss_inr is None or case.estimated_loss_inr <= 0) and case.scam_text:
-                from domain.services.financial_loss_extractor import extract_financial_loss
-                extracted_loss = extract_financial_loss(case.scam_text)
-                if extracted_loss and extracted_loss > 0:
-                    case.estimated_loss_inr = float(extracted_loss)
-                    case.estimated_amount = float(extracted_loss)
-                    dna = dict(case.attack_dna or {})
-                    dna["ai_extracted_financial_loss"] = float(extracted_loss)
-                    case.attack_dna = dna
-                    flag_modified(case, "attack_dna")
-            
-            # Coordinates
-            CITY_COORDINATES = {
-                "mumbai": {"lat": 19.0760, "lng": 72.8777},
-                "delhi": {"lat": 28.7041, "lng": 77.1025},
-                "bengaluru": {"lat": 12.9716, "lng": 77.5946},
-                "bangalore": {"lat": 12.9716, "lng": 77.5946}
-            }
-            if latitude is not None and longitude is not None:
-                case.latitude = latitude
-                case.longitude = longitude
-            elif city and city.lower().strip() in CITY_COORDINATES:
-                case.latitude = CITY_COORDINATES[city.lower().strip()]["lat"]
-                case.longitude = CITY_COORDINATES[city.lower().strip()]["lng"]
-            
-            await db.commit()
-            
-            # Phase 4: Data Persistence via IntelligenceAgent
-            entities = (
-                fused_decision.get("extracted_entities")
-                or (c_res.get("entities", {}) if "c_res" in locals() else {})
-            ) if not (report_type and report_type.lower() == "counterfeit") else {}
-            from domain.agents.intelligence_agent import IntelligenceAgent
-            intelligence_payload = {
-                "decision": fused_decision,
-                "case_number": case.case_number,
-                "entities": entities
-            }
-            await IntelligenceAgent().execute(intelligence_payload, case.case_number)
-            return fused_decision
-            
-        except Exception as e:
-            print(f"MAIF Orchestrator failed: {e}. Executing Regex Fallback...")
-            import re
-            phones = list(set(re.findall(r'\+?\d{10,13}', scam_text)))
-            ai_decision = {
-                "decision": "Manual Review Required (AI Offline).",
-                "score": 0.5,
-                "phone_numbers": phones
-            }
-            case.threat_confidence_score = 0.5
-            case.ai_decision = ai_decision
-            case.status = CaseStatus.under_review.value
-            if (case.estimated_loss_inr is None or case.estimated_loss_inr <= 0) and case.scam_text:
-                from domain.services.financial_loss_extractor import extract_financial_loss
-                extracted_loss = extract_financial_loss(case.scam_text)
-                if extracted_loss and extracted_loss > 0:
-                    case.estimated_loss_inr = float(extracted_loss)
-                    case.estimated_amount = float(extracted_loss)
-            await db.commit()
-            return ai_decision
-        finally:
-            if file_path and os.path.exists(file_path):
-                base_fname = os.path.basename(file_path)
-                if base_fname.startswith("tmp_"):
-                    try:
-                        os.remove(file_path)
-                    except Exception as clean_err:
-                        print(f"Warning: Failed to clean up temp file {file_path}: {clean_err}")
+            return None
+        return await analyze_case_with_drio(
+            db,
+            case=case,
+            scam_text=scam_text,
+            ai_mode=ai_mode,
+            report_type=report_type,
+            file_path=file_path,
+            ev_type=ev_type,
+            city=city,
+            latitude=latitude,
+            longitude=longitude,
+            intake_channel=intake_channel,
+            submitted_by_user_id=submitted_by_user_id,
+        )
 
 
 @router.post("/{case_number}/verify-ntir")

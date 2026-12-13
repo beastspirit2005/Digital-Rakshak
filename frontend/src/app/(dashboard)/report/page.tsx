@@ -11,7 +11,8 @@ import {
   Lock, 
   ChevronRight, 
   ChevronLeft, 
-  Clock 
+  Clock,
+  ShieldCheck 
 } from "lucide-react";
 import { TerminalOverlay } from "@/components/ui/terminal-overlay";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -583,6 +584,44 @@ export default function ReportPage() {
                 </div>
               </div>
             </Card>
+
+            {Array.isArray(successData.ai_analysis?.assigned_swarms) &&
+              successData.ai_analysis.assigned_swarms.length > 0 && (
+              <Card className="p-6 bg-surface-2 border-line/10 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                    <p className="text-xs text-ink-3 font-mono uppercase tracking-wider">
+                      Specialist AI Teams Assigned to Your Report
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                    Automatic Screening Active
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {successData.ai_analysis.assigned_swarms.map((sw: any) => (
+                    <div
+                      key={sw.badge_id || sw.label}
+                      className="p-3 rounded-xl bg-surface border border-line/60 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-ink">{sw.label}</span>
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-accent/10 text-accent-text">
+                          {sw.status || "Active Analysis"}
+                        </span>
+                      </div>
+                      {sw.summary && (
+                        <p className="text-[11px] text-ink-3 leading-relaxed">{sw.summary}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-ink-3 pt-1">
+                  Your report is also queued for official police assignment or nearby Admin dispatch.
+                </p>
+              </Card>
+            )}
 
             {successData.ai_analysis?.raw_explanation && (
               <Card className="p-6 bg-surface-2 border-line/10">

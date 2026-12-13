@@ -494,6 +494,16 @@ async def execute_confirmed_role_action(
     scam_text = str(args.get("scam_text") or "").strip()
     scam_cat = str(args.get("scam_category") or "GENERAL_CYBER_FRAUD")
     if len(scam_text) >= 10 and role_l == "citizen":
+        city_val = str(args.get("city") or "").strip() or None
+        state_val = str(args.get("state") or "").strip() or None
+        lat_val = args.get("latitude")
+        lng_val = args.get("longitude")
+        try:
+            lat_f = float(lat_val) if lat_val is not None else None
+            lng_f = float(lng_val) if lng_val is not None else None
+        except (TypeError, ValueError):
+            lat_f, lng_f = None, None
+
         new_case = Case(
             id=uuid.uuid4(),
             case_number=f"DR-VIS-{uuid.uuid4().hex[:6].upper()}",
@@ -503,9 +513,43 @@ async def execute_confirmed_role_action(
             status=CaseStatus.submitted,
             priority=CasePriority.high if "UPI" in scam_cat else CasePriority.medium,
             estimated_loss_inr=args.get("estimated_loss_inr"),
+            city=city_val,
+            state=state_val,
+            latitude=lat_f,
+            longitude=lng_f,
         )
         db.add(new_case)
-        await db.flush()
+        await db.commit()
+        await db.refresh(new_case)
+
+        from api.v1.cases import analyze_case_with_drio
+        from domain.services.citizen_triage_projector import build_citizen_swarm_badges
+
+        ai_decision: Dict[str, Any] = {}
+        try:
+            ai_decision = await analyze_case_with_drio(
+                db,
+                case=new_case,
+                scam_text=new_case.scam_text,
+                ai_mode="hybrid",
+                report_type="voice_report",
+                city=city_val,
+                latitude=lat_f,
+                longitude=lng_f,
+                intake_channel="voice_vis",
+                submitted_by_user_id=str(user.id),
+            ) or {}
+        except Exception:
+            ai_decision = {}
+
+        case_status_val = new_case.status.value if hasattr(new_case.status, "value") else str(new_case.status)
+        assigned_swarms = build_citizen_swarm_badges(
+            ai_decision,
+            scam_type_code=new_case.scam_type_code,
+            report_type="voice_report",
+            case_status=case_status_val,
+        )
+
         db.add(PlatformOutboxEvent(
             id=uuid.uuid4(),
             event_type="voice.complaint.submitted",
@@ -513,17 +557,24 @@ async def execute_confirmed_role_action(
             aggregate_id=new_case.id,
             correlation_id=corr,
             stream_name="dr:voice:events",
-            payload={"case_number": new_case.case_number, "action_id": str(action.id)},
+            payload={
+                "case_number": new_case.case_number,
+                "action_id": str(action.id),
+                "status": case_status_val,
+                "intake_channel": "voice_vis",
+            },
             status="PENDING",
         ))
         action.status = "EXECUTED"
         action.executed_at = now_utc
-        action.result_summary = {
+        action.result_summary = sanitize_dict_for_audit({
             "workflow_state": "COMPLAINT_SUBMITTED",
             "case_number": new_case.case_number,
-            "navigation_route": "/report",
-            "scam_category": scam_cat,
-        }
+            "case_status": case_status_val,
+            "navigation_route": "/citizen",
+            "scam_category": new_case.scam_type_code or scam_cat,
+            "assigned_swarms": assigned_swarms,
+        })
         return action.result_summary
 
     action.status = "EXECUTED"
