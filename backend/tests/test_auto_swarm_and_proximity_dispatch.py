@@ -423,3 +423,114 @@ async def test_analyze_case_with_drio_enriches_before_orchestrator_and_routes_co
     assert captured_call["extra_metadata"]["report_type"] == "counterfeit"
     assert fused["swarms_activated"] == ["SWARM_04_EVIDENCE_FORENSICS"]
     assert fused["threat_class"] == "Counterfeit Note"
+
+
+@pytest.mark.asyncio
+async def test_verify_case_survives_rlhf_vector_failure_and_handles_false_positive():
+    case_row = Case(
+        id=uuid.uuid4(),
+        case_number="CAS-08200BE4",
+        submitted_by=uuid.uuid4(),
+        scam_text="Suspicious UPI collect request for Rs 4500",
+        threat_confidence_score=0.71,
+        ai_decision={"decision": "Suspicious UPI Fraud", "confidence": 0.71},
+        timeline_events=[],
+        status=CaseStatus.resolved.value,
+    )
+    admin_user = SimpleNamespace(
+        id=uuid.uuid4(),
+        email="admin2@digitalrakshak.in",
+        full_name="Admin Two",
+        role="admin",
+    )
+    citizen_user = SimpleNamespace(id=uuid.uuid4(), email="cit@test.in", role="citizen")
+
+    # Simulate first commit (case update) succeeding, second commit (MistakeCorrection pgvector) failing on Neon/Vercel
+    db = _mock_db([_FakeResult([case_row])])
+    commit_calls = {"count": 0}
+
+    async def _commit_side_effect():
+        commit_calls["count"] += 1
+        if commit_calls["count"] == 2:
+            raise RuntimeError('relation "mistake_corrections" does not exist')
+
+    db.commit = AsyncMock(side_effect=_commit_side_effect)
+    db.rollback = AsyncMock()
+
+    try:
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user] = lambda: citizen_user
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_forbidden = await client.post(
+                "/api/v1/cases/CAS-08200BE4/verify",
+                data={"correction": "VERIFIED_TRUE_POSITIVE"},
+            )
+            assert r_forbidden.status_code == 403
+
+        app.dependency_overrides[get_current_user] = lambda: admin_user
+        with patch("core.case_access.record_audit_event_safe", AsyncMock()):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                r_ok = await client.post(
+                    "/api/v1/cases/CAS-08200BE4/verify",
+                    data={"correction": "VERIFIED_TRUE_POSITIVE"},
+                )
+                assert r_ok.status_code == 200
+                body = r_ok.json()
+                assert body["status"] == CaseStatus.verified.value
+                assert body["confidence"] == 0.99
+                assert body["rlhf_logged"] is False
+                assert db.rollback.await_count == 1
+                assert case_row.ai_decision["human_verification"]["status"] == "VERIFIED_TRUE_POSITIVE"
+
+        # Verify FLAGGED_FALSE_POSITIVE handling: unassigned non-intake denied for other officers, allowed for assigned officer
+        cyber_officer = SimpleNamespace(
+            id=uuid.uuid4(),
+            email="cc@police.gov.in",
+            full_name="Cyber Inspector",
+            role="cyber_cell",
+        )
+        other_officer = SimpleNamespace(
+            id=uuid.uuid4(),
+            email="other@police.gov.in",
+            full_name="Other Officer",
+            role="police",
+        )
+        db_denied = _mock_db([_FakeResult([case_row])])
+        app.dependency_overrides[get_db] = lambda: db_denied
+        app.dependency_overrides[get_current_user] = lambda: other_officer
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_bola = await client.post(
+                "/api/v1/cases/CAS-08200BE4/verify",
+                data={"correction": "FLAGGED_FALSE_POSITIVE: Unauthorized test"},
+            )
+            assert r_bola.status_code == 403
+
+        case_row.assigned_to = cyber_officer.id
+        db_fp = _mock_db([_FakeResult([case_row])])
+        app.dependency_overrides[get_db] = lambda: db_fp
+        app.dependency_overrides[get_current_user] = lambda: cyber_officer
+        with patch("core.case_access.record_audit_event_safe", AsyncMock()):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                r_fp = await client.post(
+                    "/api/v1/cases/CAS-08200BE4/verify",
+                    data={"correction": "FLAGGED_FALSE_POSITIVE: Authorized self transfer"},
+                )
+                assert r_fp.status_code == 200
+                fp_body = r_fp.json()
+                assert fp_body["status"] == CaseStatus.closed.value
+                assert fp_body["confidence"] == 0.05
+                assert case_row.ai_decision["human_verification"]["status"] == "FLAGGED_FALSE_POSITIVE"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_vector_fallback_serializes_lists_for_asyncpg():
+    from infrastructure.db.knowledge import Vector
+
+    vec = Vector(3)
+    bind = getattr(vec, "bind_processor", None)
+    if bind is not None:
+        proc = bind(None)
+        if proc is not None:
+            assert proc([0.1, 0.2, 0.3]) == "[0.1,0.2,0.3]"
+

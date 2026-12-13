@@ -7,11 +7,39 @@ try:
     from pgvector.sqlalchemy import Vector
 except ImportError:
     from sqlalchemy.types import UserDefinedType
+
     class Vector(UserDefinedType):
         def __init__(self, dim=None):
             self.dim = dim
+
         def get_col_spec(self, **kw):
             return f"vector({self.dim})" if self.dim else "vector"
+
+        def bind_processor(self, dialect):
+            def process(value):
+                if value is None:
+                    return None
+                if isinstance(value, str):
+                    return value
+                if isinstance(value, (list, tuple)):
+                    return "[" + ",".join(str(float(x)) for x in value) + "]"
+                return str(value)
+
+            return process
+
+        def result_processor(self, dialect, coltype):
+            def process(value):
+                if isinstance(value, str) and value.startswith("[") and value.endswith("]"):
+                    inner = value[1:-1].strip()
+                    if not inner:
+                        return []
+                    try:
+                        return [float(x) for x in inner.split(",")]
+                    except ValueError:
+                        return value
+                return value
+
+            return process
 
 
 class RegulatoryGuideline(Base):
@@ -53,10 +81,13 @@ except ImportError:
 
 class KnowledgeBase:
     def __init__(self):
+        self.model = None
         if SentenceTransformer:
-            self.model = SentenceTransformer("all-MiniLM-L6-v2")
-        else:
-            self.model = None
+            try:
+                self.model = SentenceTransformer("all-MiniLM-L6-v2")
+            except Exception as e:
+                logger.warning(f"SentenceTransformer failed to initialize; using zero-vector fallback: {e}")
+                self.model = None
         
     async def get_embedding(self, text: str) -> list[float]:
         try:

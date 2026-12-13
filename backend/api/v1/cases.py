@@ -828,53 +828,124 @@ async def summarize_cluster(request: Request, req: ClusterSummaryRequest, user: 
     return result
 
 @router.post("/{case_id}/verify")
-async def verify_case(case_id: str, correction: str = Form(...), db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def verify_case(
+    case_id: str,
+    correction: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     """
-    RLHF Continuous Learning: Save human corrections to the pgvector database.
+    RLHF Continuous Learning: Record official human verification / false-positive override
+    and store best-effort embedding correction in the pgvector knowledge store.
     """
-    from infrastructure.db.knowledge import MistakeCorrection, KnowledgeBase
     import json
-    import uuid
-    
-    # Verify Admin/Official
-    if user.role not in ["admin", "police"]:
-        raise HTTPException(403, "Only officials can correct the AI.")
-        
+    from core.case_access import can_user_access_case, record_audit_event_safe
+
+    if str(getattr(user, "role", "") or "").lower() not in ["admin", "police", "cyber_cell"]:
+        raise HTTPException(403, "Only officials can verify or override AI case classifications.")
+
     try:
         case_uuid = uuid.UUID(case_id)
-        query = select(Case).where(Case.id == case_uuid)
+        query = select(Case).where(or_(Case.case_number == case_id, Case.id == case_uuid))
     except ValueError:
         query = select(Case).where(Case.case_number == case_id)
-        
+
     result = await db.execute(query)
     case = result.scalar_one_or_none()
     if not case:
         raise HTTPException(404, "Case not found")
-        
-    kb = KnowledgeBase()
-    embedding = await kb.get_embedding(case.scam_text)
-    
-    if embedding:
-        mistake = MistakeCorrection(
-            original_scam_text=case.scam_text,
-            ai_original_decision=json.dumps(case.ai_decision),
-            human_correction=correction,
-            embedding=embedding
-        )
-        db.add(mistake)
-        
-        # Confidence Evolution Engine:
-        # Since an official verified this, we dynamically evolve the score to 99%
-        # and lock the status as VERIFIED.
+
+    allowed, reason = can_user_access_case(case, user, allow_unassigned_intake=True)
+    if not allowed:
+        raise HTTPException(403, reason or "Not authorized to verify this case.")
+
+    clean_correction = (correction or "").strip() or "VERIFIED_TRUE_POSITIVE"
+    is_false_positive = clean_correction.upper().startswith("FLAGGED_FALSE_POSITIVE")
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    ai_dec = dict(case.ai_decision) if isinstance(case.ai_decision, dict) else {}
+    existing_decision = str(ai_dec.get("decision") or "").strip()
+
+    if is_false_positive:
+        case.threat_confidence_score = 0.05
+        case.status = CaseStatus.closed.value
+        ai_dec["confidence"] = 0.05
+        if not existing_decision.startswith("[OFFICIAL FALSE POSITIVE]"):
+            ai_dec["decision"] = f"[OFFICIAL FALSE POSITIVE] {existing_decision}".strip()
+        msg = "Flagged as false positive and case dossier updated."
+    else:
         case.threat_confidence_score = 0.99
-        case.status = CaseStatus.verified.value if hasattr(CaseStatus, 'VERIFIED') else "verified"
-        if isinstance(case.ai_decision, dict):
-            case.ai_decision["confidence"] = 0.99
-            case.ai_decision["decision"] = f"[OFFICIAL VERIFIED] {case.ai_decision.get('decision', '')}"
-            
-        await db.commit()
-        
-    return {"message": "Correction logged and Confidence Evolved to 99%."}
+        case.status = CaseStatus.verified.value
+        ai_dec["confidence"] = 0.99
+        if not existing_decision.startswith("[OFFICIAL VERIFIED]"):
+            ai_dec["decision"] = f"[OFFICIAL VERIFIED] {existing_decision}".strip()
+        msg = "Correction logged and Confidence Evolved to 99%."
+
+    ai_dec["human_verification"] = {
+        "verified_at": now_iso,
+        "officer_id": str(user.id),
+        "officer_email": user.email,
+        "correction": clean_correction,
+        "status": "FLAGGED_FALSE_POSITIVE" if is_false_positive else "VERIFIED_TRUE_POSITIVE",
+    }
+    case.ai_decision = ai_dec
+    if hasattr(case, "_sa_instance_state"):
+        flag_modified(case, "ai_decision")
+
+    events = list(case.timeline_events or [])
+    events.append({
+        "action": "False Positive Flagged" if is_false_positive else "Official Threat Verification",
+        "author": getattr(user, "full_name", None) or user.email,
+        "actor_id": str(user.id),
+        "remark": clean_correction,
+        "timestamp": now_iso,
+    })
+    case.timeline_events = events
+    if hasattr(case, "_sa_instance_state"):
+        flag_modified(case, "timeline_events")
+
+    await record_audit_event_safe(
+        db,
+        actor=user,
+        action="CASE_FALSE_POSITIVE_FLAGGED" if is_false_positive else "CASE_VERIFIED_TRUE_POSITIVE",
+        resource_type="case",
+        resource_id=case.id,
+        metadata_json={"case_number": case.case_number, "correction": clean_correction[:200]},
+        commit=False,
+    )
+    await db.commit()
+
+    # Best-effort RLHF vector memory write (must never fail verification if pgvector/table is unavailable on serverless)
+    rlhf_logged = False
+    try:
+        from infrastructure.db.knowledge import MistakeCorrection, KnowledgeBase
+        kb = KnowledgeBase()
+        scam_text_val = str(case.scam_text or case.case_number or "")
+        embedding = await kb.get_embedding(scam_text_val)
+        if embedding:
+            mistake = MistakeCorrection(
+                original_scam_text=scam_text_val,
+                ai_original_decision=json.dumps(ai_dec, default=str),
+                human_correction=clean_correction,
+                embedding=embedding,
+            )
+            db.add(mistake)
+            await db.commit()
+            rlhf_logged = True
+    except Exception as rlhf_exc:
+        logger.warning(f"Optional RLHF vector store insert skipped for case {case.case_number}: {rlhf_exc}")
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+
+    return {
+        "message": msg,
+        "case_number": case.case_number,
+        "status": case.status,
+        "confidence": case.threat_confidence_score,
+        "rlhf_logged": rlhf_logged,
+    }
 
 @router.post("/simulate-attack")
 async def simulate_attack(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
