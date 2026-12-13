@@ -27,6 +27,7 @@ export default function HelpPage() {
   const [isAiTyping, setIsAiTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatAbortControllerRef = useRef<AbortController | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
 
   // --- Ticket State ---
   const [subject, setSubject] = useState("");
@@ -67,12 +68,14 @@ export default function HelpPage() {
   }, [messages, isAiTyping]);
 
   // Poll for Messages
-  const fetchMessages = async () => {
-    if (!token || !user) return;
+  const fetchMessages = async (expectedUserId?: string) => {
+    const uid = expectedUserId ?? user?.id;
+    if (!token || !uid) return;
     try {
-      const res = await axios.get(api(`/help/messages/${user.id}`), {
+      const res = await axios.get(api(`/help/messages/${uid}`), {
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (activeUserIdRef.current !== uid) return;
       
       const dbMsgs: ChatMessage[] = (res.data.messages || []).map((m: any) => ({
         id: m.id,
@@ -111,16 +114,22 @@ export default function HelpPage() {
 
   // Unified Polling Interval
   useEffect(() => {
-    if (!user || !token) return;
+    activeUserIdRef.current = user?.id ?? null;
+    if (!user || !token) {
+      setMessages([]);
+      setTickets([]);
+      return;
+    }
     
-    // Initial greeting
+    // Initial greeting scoped cleanly per user switch
     setMessages([
       { id: "msg-0", type: "ai", content: `Hello ${user?.full_name?.split(' ')[0] || "Citizen"}! I'm the Digital Rakshak AI Support Agent. How can I assist you today?`, timestamp: new Date() }
     ]);
 
+    const uid = user.id;
     const loadInitial = async () => {
         await Promise.all([
-            fetchMessages(),
+            fetchMessages(uid),
             fetchTickets()
         ]);
     };
@@ -129,7 +138,7 @@ export default function HelpPage() {
     const pollInterval = setInterval(async () => {
         try {
             await Promise.all([
-                fetchMessages(),
+                fetchMessages(uid),
                 view === "tickets" ? fetchTickets() : Promise.resolve()
             ]);
         } catch (err) {
@@ -137,8 +146,11 @@ export default function HelpPage() {
         }
     }, 3000);
     
-    return () => clearInterval(pollInterval);
-  }, [user, token, view]);
+    return () => {
+      activeUserIdRef.current = null;
+      clearInterval(pollInterval);
+    };
+  }, [user?.id, token, view]);
 
   const sendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();

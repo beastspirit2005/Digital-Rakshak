@@ -72,9 +72,10 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
   const router = useRouter();
   const pathname = usePathname() || "/";
   const toast = useToast();
-  const { token } = useAuthStore();
+  const { token, user } = useAuthStore();
 
   const {
+    ownerUserId,
     profile,
     session,
     language,
@@ -82,7 +83,7 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
     autoNavigate,
     turns,
     pendingAction,
-    hydrate,
+    syncOwner,
     setProfile,
     setSession,
     setLanguage,
@@ -108,12 +109,24 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    hydrate();
-  }, [hydrate]);
+    syncOwner(user?.id ?? null);
+  }, [user?.id, syncOwner]);
 
   useEffect(() => {
-    if (!token) return;
     let active = true;
+    setProfile(null);
+    const timer = setTimeout(() => {
+      if (!active) return;
+      setTurnError(null);
+      setProfileError(null);
+      setInputText("");
+    }, 0);
+    if (!token || !user?.id) {
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
+    }
     (async () => {
       try {
         const p = await voiceApi.getProfile(token);
@@ -129,8 +142,9 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
     })();
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [token, setProfile]);
+  }, [token, user?.id, setProfile]);
 
   useEffect(() => {
     scrollBottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -156,8 +170,36 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
     return ctx;
   };
 
-  const ensureSession = async (): Promise<VoiceSessionResponse> => {
-    if (session && session.status === "ACTIVE") return session;
+  const isSessionOwnershipOrStaleError = (err: unknown): boolean => {
+    const maybeAxios = err as { response?: { status?: number; data?: { detail?: string } } };
+    const status = maybeAxios?.response?.status;
+    const detail = String(maybeAxios?.response?.data?.detail || "");
+    if (status === 403 && (/voice session/i.test(detail) || /belongs to/i.test(detail))) {
+      return true;
+    }
+    if (status === 404 && /session not found/i.test(detail)) {
+      return true;
+    }
+    if (status === 400 && /not ACTIVE/i.test(detail)) {
+      return true;
+    }
+    return false;
+  };
+
+  const ensureSession = async (forceNew = false): Promise<VoiceSessionResponse> => {
+    if (
+      !forceNew &&
+      session &&
+      session.status === "ACTIVE" &&
+      user?.id &&
+      ownerUserId === user.id &&
+      (!session.user_id || session.user_id === user.id)
+    ) {
+      return session;
+    }
+    if (forceNew || (session && session.user_id && user?.id && session.user_id !== user.id)) {
+      resetSession();
+    }
     const created = await voiceApi.createSession(language, token);
     setSession(created);
     return created;
@@ -206,9 +248,17 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
     if (!query || busy) return;
     setBusy(true);
     setTurnError(null);
+    const turnCtx = buildContext();
     try {
-      const sess = await ensureSession();
-      const res = await voiceApi.submitTurn(sess.id, query, token, buildContext());
+      let sess = await ensureSession();
+      let res: VoiceTurnResponse;
+      try {
+        res = await voiceApi.submitTurn(sess.id, query, token, turnCtx);
+      } catch (firstErr) {
+        if (!isSessionOwnershipOrStaleError(firstErr)) throw firstErr;
+        sess = await ensureSession(true);
+        res = await voiceApi.submitTurn(sess.id, query, token, turnCtx);
+      }
       if (!promptOverride) setInputText("");
       applyTurnResponse(res);
     } catch (err) {
@@ -287,9 +337,17 @@ export function VoiceAssistantPanel({ compact = false }: VoiceAssistantPanelProp
 
         setBusy(true);
         setTurnError(null);
+        const turnCtx = buildContext();
         try {
-          const sess = await ensureSession();
-          const res = await voiceApi.submitAudioTurn(sess.id, blob, "voice.webm", token, buildContext());
+          let sess = await ensureSession();
+          let res: VoiceTurnResponse;
+          try {
+            res = await voiceApi.submitAudioTurn(sess.id, blob, "voice.webm", token, turnCtx);
+          } catch (firstErr) {
+            if (!isSessionOwnershipOrStaleError(firstErr)) throw firstErr;
+            sess = await ensureSession(true);
+            res = await voiceApi.submitAudioTurn(sess.id, blob, "voice.webm", token, turnCtx);
+          }
           applyTurnResponse(res);
         } catch (err) {
           const msg = formatApiError(err, "Voice transcription could not be processed.");

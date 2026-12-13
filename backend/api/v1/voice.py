@@ -107,6 +107,7 @@ async def create_voice_session(
     )
     return {
         "id": str(session.id),
+        "user_id": str(session.user_id),
         "session_code": session.session_code,
         "role_snapshot": session.role_snapshot,
         "assistant_profile": session.assistant_profile,
@@ -133,6 +134,7 @@ async def list_my_voice_sessions(
     return [
         {
             "id": str(s.id),
+            "user_id": str(s.user_id),
             "session_code": s.session_code,
             "role_snapshot": s.role_snapshot,
             "preferred_language": s.preferred_language,
@@ -166,6 +168,7 @@ async def get_voice_session_detail(
 
     return {
         "id": str(session.id),
+        "user_id": str(session.user_id),
         "session_code": session.session_code,
         "role_snapshot": session.role_snapshot,
         "preferred_language": session.preferred_language,
@@ -304,11 +307,12 @@ async def confirm_voice_action(
 @router.get("/audit", response_model=List[Dict[str, Any]])
 async def list_voice_audit_events(
     limit: int = Query(default=50, ge=1, le=200),
+    mine_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
     stmt = select(VoiceAuditEvent).order_by(desc(VoiceAuditEvent.created_at)).limit(limit)
-    if str(getattr(current_user, "role", "") or "").lower() != "admin":
+    if mine_only or str(getattr(current_user, "role", "") or "").lower() != "admin":
         stmt = stmt.where(VoiceAuditEvent.actor_user_id == current_user.id)
 
     rows = (await db.execute(stmt)).scalars().all()
@@ -317,6 +321,7 @@ async def list_voice_audit_events(
             "id": str(ev.id),
             "session_id": str(ev.session_id) if ev.session_id else None,
             "action_id": str(ev.action_id) if ev.action_id else None,
+            "actor_user_id": str(ev.actor_user_id) if ev.actor_user_id else None,
             "actor_role": ev.actor_role,
             "event_type": ev.event_type,
             "outcome": ev.outcome,

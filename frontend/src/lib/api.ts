@@ -123,6 +123,17 @@ axios.interceptors.response.use(
         localStorage.removeItem("token");
         localStorage.removeItem("user");
         localStorage.removeItem("dr_last_activity");
+        try {
+          sessionStorage.removeItem("dr_vis_dock_state_v1");
+          const keysToRemove: string[] = [];
+          for (let i = 0; i < sessionStorage.length; i += 1) {
+            const k = sessionStorage.key(i);
+            if (k && k.startsWith("dr_vis_dock_state_v2_")) keysToRemove.push(k);
+          }
+          keysToRemove.forEach((k) => sessionStorage.removeItem(k));
+        } catch {
+          // Ignore storage cleanup errors
+        }
         
         // Redirect to login only if not already there
         if (typeof window !== "undefined" && !window.location.pathname.includes("/auth/login")) {

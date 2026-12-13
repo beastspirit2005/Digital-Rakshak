@@ -31,11 +31,24 @@ export default function VoiceIntelligencePage() {
   const [profile, setProfile] = useState<VoiceProfileInfo | null>(null);
   const [sessions, setSessions] = useState<VoiceSessionResponse[]>([]);
   const [auditEvents, setAuditEvents] = useState<VoiceAuditEventSummary[]>([]);
+  const [auditMineOnly, setAuditMineOnly] = useState(true);
   const [loadingLogs, setLoadingLogs] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
     let active = true;
+    const resetTimer = setTimeout(() => {
+      if (!active) return;
+      setProfile(null);
+      setSessions([]);
+      setAuditEvents([]);
+      setTab("assistant");
+    }, 0);
+    if (!token || !user?.id) {
+      return () => {
+        active = false;
+        clearTimeout(resetTimer);
+      };
+    }
     (async () => {
       try {
         const res = await voiceApi.getProfile(token);
@@ -46,16 +59,18 @@ export default function VoiceIntelligencePage() {
     })();
     return () => {
       active = false;
+      clearTimeout(resetTimer);
     };
-  }, [token]);
+  }, [token, user?.id]);
 
-  const loadHistoryAndAudit = async () => {
-    if (!token) return;
+  const loadHistoryAndAudit = async (mineOnlyOverride?: boolean) => {
+    if (!token || !user?.id) return;
+    const onlyMine = mineOnlyOverride ?? auditMineOnly;
     setLoadingLogs(true);
     try {
       const [sessList, audits] = await Promise.all([
         voiceApi.listSessions(20, token),
-        voiceApi.listAuditEvents(30, token),
+        voiceApi.listAuditEvents(30, token, onlyMine),
       ]);
       setSessions(sessList || []);
       setAuditEvents(audits || []);
@@ -68,12 +83,16 @@ export default function VoiceIntelligencePage() {
 
   const handleTabSwitch = (nextTab: "assistant" | "history" | "audit") => {
     setTab(nextTab);
-    if (nextTab !== "assistant" && sessions.length === 0) {
+    if (nextTab !== "assistant") {
       void loadHistoryAndAudit();
     }
   };
 
   const handleLoadSession = async (sess: VoiceSessionResponse) => {
+    if (sess.user_id && user?.id && sess.user_id !== user.id) {
+      toast("danger", "Cannot load a voice session belonging to a different account.");
+      return;
+    }
     try {
       const detail = await voiceApi.getSessionDetail(sess.id, token);
       const restoredTurns: VoiceTurnResponse[] = (detail.turns || []).map((t) => ({
@@ -115,7 +134,7 @@ export default function VoiceIntelligencePage() {
                 Role: {(user?.role || "citizen").toUpperCase()}
               </Badge>
               {tab !== "assistant" && (
-                <Button variant="secondary" size="sm" onClick={loadHistoryAndAudit} loading={loadingLogs}>
+                <Button variant="secondary" size="sm" onClick={() => void loadHistoryAndAudit()} loading={loadingLogs}>
                   <RefreshCw className="w-3.5 h-3.5 mr-1" />
                   Refresh
                 </Button>
@@ -141,7 +160,7 @@ export default function VoiceIntelligencePage() {
 
       {tab === "assistant" && (
         <Rise index={1}>
-          <VoiceAssistantPanel />
+          <VoiceAssistantPanel key={user?.id || "anon"} />
         </Rise>
       )}
 
@@ -172,7 +191,36 @@ export default function VoiceIntelligencePage() {
 
       {tab === "audit" && (
         <Card>
-          <CardHeader title="DR-VIS Security & Action Audit Log" sub="Immutable log of permitted, denied, injection-blocked, and confirmed turns" />
+          <CardHeader
+            title="DR-VIS Security & Action Audit Log"
+            sub="Immutable log of permitted, denied, injection-blocked, and confirmed turns"
+            action={
+              user?.role === "admin" ? (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <Button
+                    size="sm"
+                    variant={auditMineOnly ? "primary" : "secondary"}
+                    onClick={() => {
+                      setAuditMineOnly(true);
+                      void loadHistoryAndAudit(true);
+                    }}
+                  >
+                    My Audit Events
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={!auditMineOnly ? "primary" : "secondary"}
+                    onClick={() => {
+                      setAuditMineOnly(false);
+                      void loadHistoryAndAudit(false);
+                    }}
+                  >
+                    All Roles (Admin)
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          />
           <div className="p-5 space-y-2 text-xs">
             {auditEvents.length === 0 ? (
               <div className="py-8 text-center text-ink-3">No voice audit events recorded yet.</div>
@@ -182,7 +230,11 @@ export default function VoiceIntelligencePage() {
                   <div>
                     <div className="font-mono font-semibold text-ink">{ev.event_type}</div>
                     <div className="text-ink-3">
-                      Actor Role: {ev.actor_role} • {ev.created_at ? new Date(ev.created_at).toLocaleString() : ""}
+                      Actor Role: {ev.actor_role}
+                      {ev.actor_user_id && user?.id && (
+                        <span> · {ev.actor_user_id === user.id ? "Your account" : `Account ${ev.actor_user_id.slice(0, 8)}`}</span>
+                      )}
+                      {" "}• {ev.created_at ? new Date(ev.created_at).toLocaleString() : ""}
                     </div>
                   </div>
                   <Badge tone={ev.outcome.includes("DENIED") || ev.outcome.includes("BLOCKED") ? "danger" : "success"}>

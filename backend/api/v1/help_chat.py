@@ -110,8 +110,24 @@ async def chat_endpoint(
     Takes a message, generates AI reply, and saves BOTH to Postgres so Supabase Realtime broadcasts them.
     """
     # Validate input
-    if not req.session_id or len(req.session_id.strip()) < 8:
+    clean_sid = (req.session_id or "").strip()
+    if len(clean_sid) < 8:
         raise HTTPException(status_code=400, detail="Invalid session ID (min 8 chars)")
+
+    # Tenant / account isolation: prevent posting into another user's Help Q&A session
+    if user is not None:
+        if clean_sid != str(user.id):
+            raise HTTPException(status_code=403, detail="Cannot post messages to another user's help session.")
+    else:
+        bound_owner = (
+            await db.execute(
+                select(HelpMessage.user_id)
+                .where(HelpMessage.session_id == clean_sid, HelpMessage.user_id.isnot(None))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if bound_owner is not None:
+            raise HTTPException(status_code=401, detail="Authentication required for registered help session.")
     
     if not req.message or not req.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
@@ -121,7 +137,7 @@ async def chat_endpoint(
 
     # 1. Save User Message
     user_msg = HelpMessage(
-        session_id=req.session_id,
+        session_id=clean_sid,
         user_id=user.id if user else None,
         role=HelpMessageRole.USER.value,
         content=req.message
@@ -133,7 +149,7 @@ async def chat_endpoint(
     # Fetch the LATEST 10 messages
     result = await db.execute(
         select(HelpMessage)
-        .where(HelpMessage.session_id == req.session_id)
+        .where(HelpMessage.session_id == clean_sid)
         .where(HelpMessage.role.in_([HelpMessageRole.USER.value, HelpMessageRole.ASSISTANT.value]))
         .order_by(HelpMessage.created_at.desc())
         .limit(10)
@@ -265,7 +281,7 @@ async def chat_endpoint(
 
     # 4. Save AI Reply
     ai_msg = HelpMessage(
-        session_id=req.session_id,
+        session_id=clean_sid,
         role=HelpMessageRole.ASSISTANT.value,
         content=full_reply
     )
@@ -341,9 +357,25 @@ async def get_citizen_messages(
     user: Optional[User] = Depends(get_current_user_optional)
 ):
     """Returns all messages for a citizen's help chat session."""
+    clean_sid = (session_id or "").strip()
+    if user is not None:
+        role_l = str(getattr(user, "role", "") or "").lower()
+        if clean_sid != str(user.id) and role_l not in {"admin", "police", "cyber_cell", "bank_employee", "banker"}:
+            raise HTTPException(status_code=403, detail="Not authorized to view another user's help chat session.")
+    else:
+        bound_owner = (
+            await db.execute(
+                select(HelpMessage.user_id)
+                .where(HelpMessage.session_id == clean_sid, HelpMessage.user_id.isnot(None))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if bound_owner is not None:
+            raise HTTPException(status_code=401, detail="Authentication required to view this help session.")
+
     result = await db.execute(
         select(HelpMessage)
-        .where(HelpMessage.session_id == session_id)
+        .where(HelpMessage.session_id == clean_sid)
         .order_by(HelpMessage.created_at.asc())
     )
     messages = result.scalars().all()

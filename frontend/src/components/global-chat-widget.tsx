@@ -40,6 +40,7 @@ export function GlobalChatWidget() {
   const [caseId, setCaseId] = useState("");
   const [isEscalating, setIsEscalating] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const loadedChatUserIdRef = useRef<string | null>(null);
   const reduced = useReducedMotion();
 
   useEffect(() => {
@@ -101,23 +102,45 @@ export function GlobalChatWidget() {
   };
 
   useEffect(() => {
-    if (user?.id) {
-      const saved = localStorage.getItem(`rakshak_chat_${user.id}`);
+    try {
+      localStorage.removeItem("rakshak_chat_history");
+    } catch {
+      // Ignore storage cleanup errors
+    }
+    const targetUserId = user?.id ?? null;
+    loadedChatUserIdRef.current = null;
+    let nextMessages: Message[] = [];
+    if (targetUserId) {
+      const saved = localStorage.getItem(`rakshak_chat_${targetUserId}`);
       if (saved) {
         try {
-          setMessages(JSON.parse(saved));
-        } catch (e) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            nextMessages = parsed as Message[];
+          }
+        } catch {
           console.error("Failed to parse chat history");
         }
       }
     }
-  }, [user]);
+    const timer = setTimeout(() => {
+      setMessages(nextMessages);
+      setLastAnswerEngine("");
+      setInput("");
+      setCaseId("");
+      loadedChatUserIdRef.current = targetUserId;
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [user?.id]);
 
   useEffect(() => {
-    if (user?.id && messages.length > 0) {
-      localStorage.setItem(`rakshak_chat_${user.id}`, JSON.stringify(messages));
+    if (!user?.id || loadedChatUserIdRef.current !== user.id) return;
+    if (messages.length > 0) {
+      localStorage.setItem(`rakshak_chat_${user.id}`, JSON.stringify(messages.slice(-50)));
+    } else {
+      localStorage.removeItem(`rakshak_chat_${user.id}`);
     }
-  }, [messages, user]);
+  }, [messages, user?.id]);
 
   useEffect(() => {
     if (drawerOpen && activeTab === "help") {
@@ -303,7 +326,7 @@ export function GlobalChatWidget() {
             </div>
 
             {activeTab === "drvis" ? (
-              <VoiceAssistantPanel compact />
+              <VoiceAssistantPanel key={user.id} compact />
             ) : (
               <>
                 {/* Pro Priority Support Bar */}

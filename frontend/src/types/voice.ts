@@ -39,6 +39,7 @@ export interface VoiceActionSummary {
 
 export interface VoiceSessionResponse {
   id: string;
+  user_id?: string;
   session_code: string;
   role_snapshot: string;
   assistant_profile: string;
@@ -63,6 +64,7 @@ export interface VoiceTurnResponse {
 
 export interface VoiceSessionDetailResponse {
   id: string;
+  user_id?: string;
   session_code: string;
   role_snapshot: string;
   preferred_language: string;
@@ -83,6 +85,7 @@ export interface VoiceAuditEventSummary {
   id: string;
   session_id?: string | null;
   action_id?: string | null;
+  actor_user_id?: string | null;
   actor_role: string;
   event_type: string;
   outcome: string;

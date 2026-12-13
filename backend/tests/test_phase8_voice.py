@@ -577,3 +577,92 @@ async def test_llm_fallback_conversational_reply_respects_masking():
     assert "482910" not in res["response_text"]
 
 
+@pytest.mark.asyncio
+async def test_voice_session_exposes_user_id_and_blocks_cross_account_turns():
+    """
+    Even if a browser cache still holds another user's VoiceSession ID across account
+    switches, backend strictly rejects turns for foreign accounts and exposes `user_id`
+    on session responses so the UI resets safely.
+    """
+    investigator = _make_user("police")
+    admin_other = _make_user("admin")
+    inv_session = VoiceSession(
+        id=uuid.uuid4(),
+        session_code="VIS-OWN1",
+        user_id=investigator.id,
+        role_snapshot="police",
+        assistant_profile="POLICE_ASSISTANT",
+        preferred_language="en",
+        status="ACTIVE",
+        context_state={},
+        started_at=datetime.now(timezone.utc),
+    )
+
+    try:
+        db = _mock_async_db([
+            _FakeScalarResult([inv_session]),  # listSessions (scoped to investigator)
+            _FakeScalarResult([inv_session]),  # POST /turns lookup by admin_other -> 403
+            _FakeScalarResult([inv_session]),  # POST /turns/audio lookup by admin_other -> 403
+        ])
+        app.dependency_overrides[get_db] = lambda: db
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            app.dependency_overrides[get_current_user] = lambda: investigator
+            r_list = await client.get("/v1/voice/sessions")
+            assert r_list.status_code == 200
+            assert r_list.json()[0]["user_id"] == str(investigator.id)
+
+            app.dependency_overrides[get_current_user] = lambda: admin_other
+            r_text = await client.post(
+                f"/v1/voice/sessions/{inv_session.id}/turns",
+                json={"text": "Show guardian health summary"},
+            )
+            assert r_text.status_code == 403
+            assert "belongs to" in r_text.json()["detail"].lower()
+
+            r_audio = await client.post(
+                f"/v1/voice/sessions/{inv_session.id}/turns/audio",
+                files={"file": ("voice.webm", b"\x1a\x45\xdf\xa3audio", "audio/webm")},
+            )
+            assert r_audio.status_code == 403
+            assert "belongs to" in r_audio.json()["detail"].lower()
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_help_chat_blocks_cross_account_read_and_write():
+    """
+    Verifies Help Q&A `/help/chat` and `/help/messages/{session_id}` cannot mix or
+    expose chat history across distinct user accounts.
+    """
+    from api.deps import get_current_user_optional
+
+    citizen_a = _make_user("citizen")
+    citizen_b_id = uuid.uuid4()
+
+    try:
+        db = _mock_async_db([
+            _FakeScalarResult([citizen_b_id]),  # anon GET checks if session belongs to a registered user
+        ])
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user_optional] = lambda: citizen_a
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_post = await client.post(
+                "/v1/help/chat",
+                json={"session_id": str(citizen_b_id), "message": "Hello", "role": "citizen"},
+            )
+            assert r_post.status_code == 403
+
+            r_get = await client.get(f"/v1/help/messages/{citizen_b_id}")
+            assert r_get.status_code == 403
+
+            app.dependency_overrides[get_current_user_optional] = lambda: None
+            r_anon = await client.get(f"/v1/help/messages/{citizen_b_id}")
+            assert r_anon.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+
+

@@ -70,6 +70,16 @@ export function ProtectedRoute({
     hydrate,
   ]);
 
+  useEffect(() => {
+    const onStorageSync = (event: StorageEvent) => {
+      if (event.key === "token" || event.key === "user" || event.key === null) {
+        hydrate();
+      }
+    };
+    window.addEventListener("storage", onStorageSync);
+    return () => window.removeEventListener("storage", onStorageSync);
+  }, [hydrate]);
+
   if (!isHydrated) {
     return (
       <RakshakPageLoader

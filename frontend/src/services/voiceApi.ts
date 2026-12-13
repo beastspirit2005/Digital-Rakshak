@@ -55,9 +55,13 @@ export const voiceApi = {
     return res.data;
   },
 
-  async listAuditEvents(limit = 30, token?: string | null): Promise<VoiceAuditEventSummary[]> {
+  async listAuditEvents(
+    limit = 30,
+    token?: string | null,
+    mineOnly = false
+  ): Promise<VoiceAuditEventSummary[]> {
     const res = await axios.get(api("/voice/audit"), {
-      params: { limit },
+      params: { limit, ...(mineOnly ? { mine_only: true } : {}) },
       headers: authHeaders(token),
     });
     return res.data;

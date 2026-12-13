@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearAllVoiceSessionStorage, useVoiceStore } from "./voice-store";
 
 export type UserRole =
   | "admin"
@@ -56,6 +57,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       localStorage.setItem("dr_last_activity", Date.now().toString());
     }
 
+    useVoiceStore.getState().syncOwner(user.id);
+
     set({
       token,
       user,
@@ -70,6 +73,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       localStorage.removeItem("user");
       localStorage.removeItem("dr_last_activity");
     }
+
+    clearAllVoiceSessionStorage();
+    useVoiceStore.getState().syncOwner(null);
 
     set({
       token: null,
@@ -86,6 +92,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     const userStr = localStorage.getItem("user");
 
     if (!token || !userStr) {
+      useVoiceStore.getState().syncOwner(null);
       set({
         token: null,
         user: null,
@@ -98,6 +105,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const user = JSON.parse(userStr) as User;
 
+      useVoiceStore.getState().syncOwner(user.id);
+
       set({
         token,
         user,
@@ -108,6 +117,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       localStorage.removeItem("token");
       localStorage.removeItem("user");
       localStorage.removeItem("dr_last_activity");
+      clearAllVoiceSessionStorage();
+      useVoiceStore.getState().syncOwner(null);
 
       set({
         token: null,
