@@ -677,3 +677,48 @@ async def scan_counterfeit_currency(
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
+
+@router.get("/verified-directory")
+async def search_verified_directory(
+    q: str = "",
+    user: User = Depends(get_current_user),
+):
+    """
+    Searchable verified directory of official Indian banks, government portals,
+    and emergency helplines (available to all authenticated citizens & officials).
+    """
+    scanner = OSINTScanner()
+    term = (q or "").strip().lower()
+
+    domains = [
+        {
+            "domain": d,
+            "category": (
+                "Government & Regulatory"
+                if any(g in d for g in ("gov.in", "nic.in", "rbi.org.in", "npci.org.in", "cert-in", "sebi"))
+                else "Banking / Payment / Trusted Service"
+            ),
+        }
+        for d in scanner.VERIFIED_LEGITIMATE_DOMAINS
+        if not term or term in d.lower()
+    ]
+
+    helplines = [
+        {"number": num, "label": label}
+        for num, label in scanner.VERIFIED_LEGITIMATE_NUMBERS.items()
+        if not term or term in num.lower() or term in label.lower()
+    ]
+
+    impersonation_advisories = [
+        {"keyword": k, "advisory": adv}
+        for k, adv in scanner.COUNTERFEIT_ENTITIES.items()
+        if not term or term in k.lower() or term in adv.lower()
+    ]
+
+    return {
+        "query": q,
+        "domains": domains[:50],
+        "helplines": helplines,
+        "impersonation_advisories": impersonation_advisories,
+    }
+

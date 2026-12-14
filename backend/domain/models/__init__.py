@@ -110,3 +110,11 @@ from domain.models.evolution import (
     PlatformAgentEvaluationRecord,
     AgentShadowComparisonLog,
 )
+
+# Pro & B2B Live Website/Tracker Shield models
+from domain.models.pro_shield import (
+    MonitoredTarget,
+    MonitorAlert,
+    ProCompanionToken,
+    FamilyShieldMember,
+)

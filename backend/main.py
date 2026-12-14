@@ -337,6 +337,8 @@ from api.v1.entities import router as entities_router
 from api.v1.cache_router import router as cache_router
 from api.v1.transactions import router as transactions_router
 from api.v1.b2b import router as b2b_router
+from api.v1.b2b_shield import router as b2b_shield_router
+from api.v1.pro_shield import router as pro_shield_router
 from api.v1.billing import router as billing_router
 from api.v1.assistance import router as assistance_router
 from api.v1.admin_triage import router as admin_triage_router
@@ -379,6 +381,8 @@ app.include_router(stream_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(entities_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(cache_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(b2b_router, prefix=f"{settings.API_V1_STR}")
+app.include_router(b2b_shield_router, prefix=f"{settings.API_V1_STR}")
+app.include_router(pro_shield_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(billing_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(assistance_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(admin_triage_router, prefix=f"{settings.API_V1_STR}")

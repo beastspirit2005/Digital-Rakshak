@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Rise } from "@/components/ui/motion";
 import { LoadingOverlay } from "@/components/ui/loading-overlay";
+import { VerifiedDirectoryCard } from "@/components/shield/VerifiedDirectoryCard";
 
 // html5-qrcode touches window at import time, so load it client-side only.
 let Html5QrcodeScanner: any;
@@ -719,6 +720,7 @@ export default function PreventionSuite() {
             );
           })()}
         </Card>
+        <VerifiedDirectoryCard token={token} />
       </Rise>
     </div>
   );

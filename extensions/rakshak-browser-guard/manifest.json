@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Digital Rakshak Browser Guard",
+  "version": "1.0.0",
+  "description": "Advance warnings for phishing sites, suspicious links, and aggressive data-tracking scripts for Digital Rakshak Pro users.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": [
+    "https://rakshak-backend.vercel.app/*",
+    "http://localhost:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content_banner.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Digital Rakshak Browser Guard"
+  }
+}

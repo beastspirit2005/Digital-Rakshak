@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Digital Rakshak Browser Guard</title>
+  <style>
+    body {
+      width: 340px;
+      margin: 0;
+      padding: 14px;
+      background: #0b1120;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 12.5px;
+    }
+    h1 { font-size: 14px; margin: 0 0 8px; color: #f8fafc; }
+    .card {
+      background: #131c31;
+      border: 1px solid #24324d;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 9px;
+      border-radius: 7px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+    button {
+      width: 100%;
+      padding: 8px;
+      border: none;
+      border-radius: 7px;
+      background: #f59e0b;
+      color: #090d16;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button.secondary {
+      background: #1e293b;
+      color: #e2e8f0;
+      margin-top: 6px;
+    }
+    .status { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+    .muted { color: #94a3b8; font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <h1>Digital Rakshak Browser Guard</h1>
+  <div id="result-card" class="card">
+    <div id="site-status" class="status">No active scan yet</div>
+    <div id="site-meta" class="muted">Save your Pro Companion Token below to enable live advance warnings.</div>
+  </div>
+  <div class="card">
+    <label for="token-input">Pro Companion Token (dr_shield_...)</label>
+    <input id="token-input" type="password" placeholder="Paste companion token from /personal" />
+    <label for="api-input">API Base URL</label>
+    <input id="api-input" type="text" placeholder="https://rakshak-backend.vercel.app/api/v1" />
+    <button id="save-btn">Save & Scan Current Tab</button>
+    <button id="recheck-btn" class="secondary">Recheck Active Site</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

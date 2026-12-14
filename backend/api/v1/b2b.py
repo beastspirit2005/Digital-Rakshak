@@ -292,8 +292,8 @@ class IngestResponse(BaseModel):
 class CreateApiKeyRequest(BaseModel):
     name:       str = Field(..., description="Human-readable label for this key")
     scopes:     List[str] = Field(
-        default=["events:write", "alerts:read"],
-        description="Permission scopes: events:write, alerts:read, keys:manage",
+        default=["events:write", "alerts:read", "shield:scan", "shield:monitor"],
+        description="Permission scopes: events:write, alerts:read, keys:manage, shield:scan, shield:monitor",
     )
     expires_in_days: Optional[int] = Field(
         None, description="Key expiry in days. Omit for non-expiring keys."

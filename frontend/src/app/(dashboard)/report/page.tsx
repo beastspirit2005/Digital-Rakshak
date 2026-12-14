@@ -12,7 +12,9 @@ import {
   ChevronRight, 
   ChevronLeft, 
   Clock,
-  ShieldCheck 
+  ShieldCheck,
+  PhoneCall,
+  Copy 
 } from "lucide-react";
 import { TerminalOverlay } from "@/components/ui/terminal-overlay";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -71,6 +73,16 @@ export default function ReportPage() {
 
   const { token } = useAuthStore();
   const reduced = useReducedMotion();
+  const [copiedChecklist, setCopiedChecklist] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.search) {
+      const prefill = new URLSearchParams(window.location.search).get("prefill");
+      if (prefill && !scamText) {
+        setScamText(prefill);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const fetchModels = async () => {
@@ -277,6 +289,17 @@ export default function ReportPage() {
                         <p className="text-xs text-ink-3 mt-3 leading-normal">
                           Paste the message if you have it. Names, numbers, links and timelines all help the analysis.
                         </p>
+                        {scamText.trim().length > 0 && (
+                          <div className="mt-3 pt-3 border-t border-line/40 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="font-semibold text-ink-2">Evidence Readiness:</span>
+                            <span className={cn("px-2 py-0.5 rounded-full border", /(upi|@|utr|rrn|₹|rs|inr)/i.test(scamText) ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" : "bg-surface-2 text-ink-3 border-line")}>
+                              {/(upi|@|utr|rrn|₹|rs|inr)/i.test(scamText) ? "✓ Payment / Amount Details" : "+ Tip: Add UPI / UTR / Amount"}
+                            </span>
+                            <span className={cn("px-2 py-0.5 rounded-full border", /(https?:\/\/|[6-9]\d{9})/i.test(scamText) ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" : "bg-surface-2 text-ink-3 border-line")}>
+                              {/(https?:\/\/|[6-9]\d{9})/i.test(scamText) ? "✓ Link / Phone Indicator" : "+ Tip: Include Scam Link / Phone"}
+                            </span>
+                          </div>
+                        )}
                       </Card>
                     </div>
 
@@ -622,6 +645,38 @@ export default function ReportPage() {
                 </p>
               </Card>
             )}
+
+            {/* 1930 Golden-Hour Emergency Checklist */}
+            <Card className="p-6 bg-surface-2 border-amber-500/30 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <PhoneCall className="w-4 h-4 text-amber-500" />
+                  <p className="text-xs text-ink font-mono uppercase tracking-wider font-bold">
+                    1930 Golden-Hour Action Checklist
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const script = `Digital Rakshak Case ${successData.case_number} | Category: ${(successData.ai_analysis?.threat_class || "Cyber Fraud").replace(/_/g, " ")} | Dial 1930 immediately or visit cybercrime.gov.in with bank UTR/RRN to initiate lien hold.`;
+                    navigator.clipboard.writeText(script);
+                    setCopiedChecklist(true);
+                    setTimeout(() => setCopiedChecklist(false), 2000);
+                  }}
+                  className="text-xs h-8"
+                >
+                  <Copy className="w-3.5 h-3.5 mr-1.5" />
+                  {copiedChecklist ? "Copied Script" : "Copy 1930 Summary"}
+                </Button>
+              </div>
+              <ul className="text-xs text-ink-2 space-y-1.5 list-disc list-inside">
+                <li>If money was debited recently, dial <strong>1930</strong> (National Cyber Helpline) immediately with your 12-digit UTR/RRN to trigger an inter-bank lien hold.</li>
+                <li>Also freeze compromised UPI PIN / NetBanking cards directly via your bank&apos;s official app or toll-free desk.</li>
+                <li>Keep screenshots and original SMS/call logs unmodified for official investigator review.</li>
+              </ul>
+            </Card>
 
             {successData.ai_analysis?.raw_explanation && (
               <Card className="p-6 bg-surface-2 border-line/10">

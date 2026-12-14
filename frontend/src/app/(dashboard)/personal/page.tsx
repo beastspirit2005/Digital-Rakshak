@@ -23,7 +23,7 @@ import {
   Trash2,
   Info,
   Loader2,
-  Mail, Check, X } from "lucide-react";
+  Mail, Check, X, Eye } from "lucide-react";
 
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/field";
 import { Rise } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { LoadingOverlay } from "@/components/ui/loading-overlay";
+import { ProLiveShieldPanel } from "@/components/shield/ProLiveShieldPanel";
 
 interface ScanRecord {
   id: string;
@@ -80,10 +81,17 @@ export default function PersonalProtectionPortal() {
   const [showInvoiceEmailModal, setShowInvoiceEmailModal] = useState(false);
   const [invoiceTargetEmail, setInvoiceTargetEmail] = useState("");
   const [cancelNotificationEmail, setCancelNotificationEmail] = useState("");
+  const [panelView, setPanelView] = useState<"scanner" | "live_shield">("scanner");
+  const [shieldStatus, setShieldStatus] = useState<{
+    has_access: boolean;
+    via_family: boolean;
+    family_eligible: boolean;
+    watchlist_limit: number;
+  } | null>(null);
 
   // Institutional law enforcement & nodal officer roles have complimentary full-tier access
   const isOfficialRole = ["admin", "police", "cyber_cell", "banker", "bank_employee"].includes(user?.role || "");
-  const isPro = isOfficialRole || Boolean(user?.b2c_plan_code && user?.b2c_plan_code !== "b2c_free" && user?.b2c_subscription_status === "active");
+  const isPro = isOfficialRole || Boolean(shieldStatus?.has_access) || Boolean(user?.b2c_plan_code && user?.b2c_plan_code !== "b2c_free" && user?.b2c_subscription_status === "active");
 
   const ensureRazorpayLoaded = (): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -143,7 +151,7 @@ export default function PersonalProtectionPortal() {
       }
     }
 
-    // 2. Sync profile from backend on mount if token is present
+    // 2. Sync profile & Live Shield entitlement from backend on mount if token is present
     if (token) {
       axios
         .get(api("/users/me"), { headers: { Authorization: `Bearer ${token}` } })
@@ -155,6 +163,13 @@ export default function PersonalProtectionPortal() {
               is_pro: res.data.is_pro,
             });
           }
+        })
+        .catch(() => {});
+
+      axios
+        .get(api("/pro-shield/status"), { headers: { Authorization: `Bearer ${token}` } })
+        .then((res) => {
+          if (res.data) setShieldStatus(res.data);
         })
         .catch(() => {});
     }
@@ -554,7 +569,50 @@ export default function PersonalProtectionPortal() {
         ) : null}
       </div>
 
-      {/* Main Scanner Section */}
+      {/* Mode Switcher: Threat Scanner vs Pro Live Website & Tracker Shield */}
+      <div className="flex items-center gap-2 border-b border-border/50 pb-3 flex-wrap">
+        <button
+          type="button"
+          onClick={() => setPanelView("scanner")}
+          className={cn(
+            "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all",
+            panelView === "scanner"
+              ? "bg-primary text-white shadow-sm"
+              : "bg-muted/40 text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          Zero-Day Threat Scanner
+        </button>
+        <button
+          type="button"
+          onClick={() => setPanelView("live_shield")}
+          className={cn(
+            "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all",
+            panelView === "live_shield"
+              ? "bg-amber-500 text-slate-950 shadow-sm"
+              : "bg-muted/40 text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <Eye className="w-4 h-4" />
+          Live Website &amp; Tracker Shield
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/15 uppercase">
+            PRO
+          </span>
+        </button>
+      </div>
+
+      {panelView === "live_shield" ? (
+        <ProLiveShieldPanel
+          token={token}
+          hasAccess={isPro}
+          viaFamily={Boolean(shieldStatus?.via_family)}
+          familyEligible={Boolean(shieldStatus?.family_eligible || isOfficialRole)}
+          watchlistLimit={shieldStatus?.watchlist_limit || (isOfficialRole ? 100 : 10)}
+          onRequestUpgrade={() => setShowUpgradeModal(true)}
+        />
+      ) : (
+      /* Main Scanner Section */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-8 space-y-6">
           <Card className="relative p-6 border-border/60 shadow-sm bg-card/60 backdrop-blur-sm overflow-hidden">
@@ -931,6 +989,7 @@ export default function PersonalProtectionPortal() {
           </Card>
         </div>
       </div>
+      )}
 
       {/* Upgrade Plan Modal */}
       {showUpgradeModal && (

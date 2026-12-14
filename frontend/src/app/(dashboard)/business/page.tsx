@@ -19,7 +19,7 @@ import {
   Clock, 
   CreditCard,
   Code2,
-  Play, AlertTriangle, X } from "lucide-react";
+  Play, AlertTriangle, X, ShieldCheck } from "lucide-react";
 
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/field";
 import { Rise } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { LoadingOverlay } from "@/components/ui/loading-overlay";
+import { B2BShieldPanel } from "@/components/shield/B2BShieldPanel";
 
 interface OrgProfile {
   org_id: string;
@@ -65,7 +66,7 @@ export default function BusinessEnterprisePortal() {
   const { user, token } = useAuthStore();
   const pushToast = useToast();
 
-  const [activeTab, setActiveTab] = useState<"keys" | "usage" | "integration" | "stream">("keys");
+  const [activeTab, setActiveTab] = useState<"keys" | "usage" | "integration" | "stream" | "shield">("keys");
   const [activeApiKey, setActiveApiKey] = useState<string>("");
   const [org, setOrg] = useState<OrgProfile | null>(null);
   const [keysList, setKeysList] = useState<ApiKeyItem[]>([]);
@@ -75,6 +76,12 @@ export default function BusinessEnterprisePortal() {
   // New Key Modal
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyScopes, setNewKeyScopes] = useState<string[]>([
+    "events:write",
+    "alerts:read",
+    "shield:scan",
+    "shield:monitor",
+  ]);
   const [createdPlaintextKey, setCreatedPlaintextKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [creatingKey, setCreatingKey] = useState(false);
@@ -171,7 +178,10 @@ export default function BusinessEnterprisePortal() {
 
       const res = await axios.post(
         api("/b2b/keys"),
-        { name: newKeyName.trim(), scopes: ["events:write", "alerts:read"] },
+        {
+          name: newKeyName.trim(),
+          scopes: newKeyScopes.length > 0 ? newKeyScopes : ["events:write", "alerts:read"],
+        },
         { headers }
       );
 
@@ -319,9 +329,10 @@ export default function BusinessEnterprisePortal() {
       </div>
 
       {/* Main Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-border/60 pb-2 text-sm font-medium">
+      <div className="flex items-center gap-2 border-b border-border/60 pb-2 text-sm font-medium flex-wrap">
         {[
           { id: "keys", label: "API Keys", icon: Key },
+          { id: "shield", label: "Website & Tracker Shield", icon: ShieldCheck },
           { id: "integration", label: "Ingestion Guide", icon: Code2 },
           { id: "stream", label: "Live Alert Feed", icon: Radio }
         ].map(tab => {
@@ -521,6 +532,15 @@ export default function BusinessEnterprisePortal() {
         </Card>
       )}
 
+      {/* Tab: Website & Tracker Shield API */}
+      {activeTab === "shield" && (
+        <B2BShieldPanel
+          token={token}
+          activeApiKey={activeApiKey}
+          onQuotaUpdated={() => loadB2BData(activeApiKey)}
+        />
+      )}
+
       {/* Modal: Create API Key */}
       {showKeyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -539,6 +559,33 @@ export default function BusinessEnterprisePortal() {
                     value={newKeyName}
                     onChange={(e) => setNewKeyName(e.target.value)}
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground">PERMISSION SCOPES</label>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    {[
+                      { id: "events:write", label: "events:write" },
+                      { id: "alerts:read", label: "alerts:read" },
+                      { id: "shield:scan", label: "shield:scan" },
+                      { id: "shield:monitor", label: "shield:monitor" },
+                    ].map((sc) => {
+                      const checked = newKeyScopes.includes(sc.id);
+                      return (
+                        <label key={sc.id} className="flex items-center gap-2 p-2 rounded-lg border border-border/60 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setNewKeyScopes((prev) =>
+                                prev.includes(sc.id) ? prev.filter((x) => x !== sc.id) : [...prev, sc.id]
+                              )
+                            }
+                          />
+                          <span className="font-mono">{sc.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
                 <Button 
                   onClick={handleCreateApiKey}
