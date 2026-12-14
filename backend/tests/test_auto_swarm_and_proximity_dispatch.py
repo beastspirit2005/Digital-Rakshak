@@ -446,16 +446,25 @@ async def test_verify_case_survives_rlhf_vector_failure_and_handles_false_positi
     citizen_user = SimpleNamespace(id=uuid.uuid4(), email="cit@test.in", role="citizen")
 
     # Simulate first commit (case update) succeeding, second commit (MistakeCorrection pgvector) failing on Neon/Vercel
+    from sqlalchemy.orm.attributes import instance_state
+
     db = _mock_db([_FakeResult([case_row])])
     commit_calls = {"count": 0}
+    captured_ai_decision = {}
 
     async def _commit_side_effect():
         commit_calls["count"] += 1
+        if commit_calls["count"] == 1:
+            captured_ai_decision.update(case_row.ai_decision or {})
         if commit_calls["count"] == 2:
             raise RuntimeError('relation "mistake_corrections" does not exist')
 
+    async def _rollback_side_effect():
+        # Mirror SQLAlchemy AsyncSession.rollback(): expire all ORM attributes on identity-mapped objects
+        instance_state(case_row)._expire(case_row.__dict__, set())
+
     db.commit = AsyncMock(side_effect=_commit_side_effect)
-    db.rollback = AsyncMock()
+    db.rollback = AsyncMock(side_effect=_rollback_side_effect)
 
     try:
         app.dependency_overrides[get_db] = lambda: db
@@ -476,13 +485,24 @@ async def test_verify_case_survives_rlhf_vector_failure_and_handles_false_positi
                 )
                 assert r_ok.status_code == 200
                 body = r_ok.json()
+                assert body["case_number"] == "CAS-08200BE4"
                 assert body["status"] == CaseStatus.verified.value
                 assert body["confidence"] == 0.99
                 assert body["rlhf_logged"] is False
                 assert db.rollback.await_count == 1
-                assert case_row.ai_decision["human_verification"]["status"] == "VERIFIED_TRUE_POSITIVE"
+                assert captured_ai_decision["human_verification"]["status"] == "VERIFIED_TRUE_POSITIVE"
 
         # Verify FLAGGED_FALSE_POSITIVE handling: unassigned non-intake denied for other officers, allowed for assigned officer
+        case_row_fp = Case(
+            id=uuid.uuid4(),
+            case_number="CAS-08200BE4",
+            submitted_by=uuid.uuid4(),
+            scam_text="Suspicious UPI collect request for Rs 4500",
+            threat_confidence_score=0.99,
+            ai_decision={"decision": "[OFFICIAL VERIFIED] Suspicious UPI Fraud", "confidence": 0.99},
+            timeline_events=[],
+            status=CaseStatus.verified.value,
+        )
         cyber_officer = SimpleNamespace(
             id=uuid.uuid4(),
             email="cc@police.gov.in",
@@ -495,7 +515,7 @@ async def test_verify_case_survives_rlhf_vector_failure_and_handles_false_positi
             full_name="Other Officer",
             role="police",
         )
-        db_denied = _mock_db([_FakeResult([case_row])])
+        db_denied = _mock_db([_FakeResult([case_row_fp])])
         app.dependency_overrides[get_db] = lambda: db_denied
         app.dependency_overrides[get_current_user] = lambda: other_officer
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -505,8 +525,8 @@ async def test_verify_case_survives_rlhf_vector_failure_and_handles_false_positi
             )
             assert r_bola.status_code == 403
 
-        case_row.assigned_to = cyber_officer.id
-        db_fp = _mock_db([_FakeResult([case_row])])
+        case_row_fp.assigned_to = cyber_officer.id
+        db_fp = _mock_db([_FakeResult([case_row_fp])])
         app.dependency_overrides[get_db] = lambda: db_fp
         app.dependency_overrides[get_current_user] = lambda: cyber_officer
         with patch("core.case_access.record_audit_event_safe", AsyncMock()):
@@ -519,7 +539,7 @@ async def test_verify_case_survives_rlhf_vector_failure_and_handles_false_positi
                 fp_body = r_fp.json()
                 assert fp_body["status"] == CaseStatus.closed.value
                 assert fp_body["confidence"] == 0.05
-                assert case_row.ai_decision["human_verification"]["status"] == "FLAGGED_FALSE_POSITIVE"
+                assert case_row_fp.ai_decision["human_verification"]["status"] == "FLAGGED_FALSE_POSITIVE"
     finally:
         app.dependency_overrides.clear()
 

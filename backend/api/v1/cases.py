@@ -904,13 +904,19 @@ async def verify_case(
     if hasattr(case, "_sa_instance_state"):
         flag_modified(case, "timeline_events")
 
+    case_number_val = str(case.case_number or case_id)
+    case_status_val = case.status.value if hasattr(case.status, "value") else str(case.status)
+    confidence_val = float(case.threat_confidence_score or 0.0)
+    scam_text_val = str(case.scam_text or case_number_val or "")
+    ai_dec_snapshot = json.dumps(ai_dec, default=str)
+
     await record_audit_event_safe(
         db,
         actor=user,
         action="CASE_FALSE_POSITIVE_FLAGGED" if is_false_positive else "CASE_VERIFIED_TRUE_POSITIVE",
         resource_type="case",
         resource_id=case.id,
-        metadata_json={"case_number": case.case_number, "correction": clean_correction[:200]},
+        metadata_json={"case_number": case_number_val, "correction": clean_correction[:200]},
         commit=False,
     )
     await db.commit()
@@ -920,12 +926,11 @@ async def verify_case(
     try:
         from infrastructure.db.knowledge import MistakeCorrection, KnowledgeBase
         kb = KnowledgeBase()
-        scam_text_val = str(case.scam_text or case.case_number or "")
         embedding = await kb.get_embedding(scam_text_val)
         if embedding:
             mistake = MistakeCorrection(
                 original_scam_text=scam_text_val,
-                ai_original_decision=json.dumps(ai_dec, default=str),
+                ai_original_decision=ai_dec_snapshot,
                 human_correction=clean_correction,
                 embedding=embedding,
             )
@@ -933,7 +938,7 @@ async def verify_case(
             await db.commit()
             rlhf_logged = True
     except Exception as rlhf_exc:
-        logger.warning(f"Optional RLHF vector store insert skipped for case {case.case_number}: {rlhf_exc}")
+        logger.warning(f"Optional RLHF vector store insert skipped for case {case_number_val}: {rlhf_exc}")
         try:
             await db.rollback()
         except Exception:
@@ -941,9 +946,9 @@ async def verify_case(
 
     return {
         "message": msg,
-        "case_number": case.case_number,
-        "status": case.status,
-        "confidence": case.threat_confidence_score,
+        "case_number": case_number_val,
+        "status": case_status_val,
+        "confidence": confidence_val,
         "rlhf_logged": rlhf_logged,
     }
 
